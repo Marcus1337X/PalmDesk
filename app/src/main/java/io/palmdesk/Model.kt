@@ -65,7 +65,7 @@ private object Vault {
 private val Context.settings by preferencesDataStore("settings")
 enum class Option(val initial: Int = 0) {
     Theme, Awake(1), Udp, Haptic(1), Rotation, Custom, Width(720), Height(1536), Scale(100),
-    Hardware(1), Pad(50), Speed(10), Acceleration(1), Opacity(82), Clipboard(1), Audio, Mic;
+    Hardware(1), Pad(60), Speed(10), Acceleration(1), Opacity(50), Clipboard(1), Audio, Mic;
     val key = intPreferencesKey(name)
 }
 operator fun Preferences.get(o: Option) = this[o.key] ?: o.initial

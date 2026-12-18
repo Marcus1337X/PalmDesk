@@ -200,6 +200,10 @@ private fun Keys(s: Session,p: Preferences,pulse: () -> Unit,mod: Modifier) {
 private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
+    val padTrail = remember { TouchTrail(scope) }
+    val wheelTrail = remember { TouchTrail(scope) }
+    val padInk = palette.primary
+    val wheelInk = if (s.drag) palette.onPrimary else padInk
     var fling by remember { mutableStateOf<Job?>(null) }
     DisposableEffect(Unit) { onDispose { fling?.cancel() } }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { fling?.cancel() }
@@ -210,10 +214,12 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
             Box(Modifier.width(42.dp).fillMaxHeight().clip(shape)
                 .background(if (s.drag) palette.primary else palette.surface.copy(.74f))
                 .border(1.dp,Brush.verticalGradient(listOf(Color.White.copy(.60f),Color.Black.copy(.12f))),shape)
+                .drawBehind { wheelTrail.draw(this,wheelInk) }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val start = awaitFirstDown()
                         start.consume()
+                        wheelTrail.add(start.position, start = true)
                         fling?.cancel()
                         var moved = false
                         var velocity = 0f
@@ -231,6 +237,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                             val dy = e.position.y-e.previousPosition.y
                             val dt = (e.uptimeMillis-e.previousUptimeMillis).coerceAtLeast(1)
                             e.consume()
+                            wheelTrail.add(e.position)
                             if (!e.pressed) {
                                 if (!moved) { s.toggleDrag(); pulse() }
                                 else if (dt < 80) fling = scope.launch {
@@ -255,10 +262,12 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
             }
             Box(Modifier.size(size).clip(shape).background(palette.surface.copy(.34f))
                 .border(1.dp,Brush.verticalGradient(listOf(Color.White.copy(.64f),Color.White.copy(.24f))),shape)
+                .drawBehind { padTrail.draw(this,padInk) }
                 .pointerInput(p) {
                     awaitEachGesture {
                         val start = awaitFirstDown()
                         start.consume()
+                        padTrail.add(start.position, start = true)
                         fling?.cancel()
                         var moved = false
                         var held = false
@@ -271,6 +280,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                             while (true) {
                                 val e = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
                                 e.consume()
+                                padTrail.add(e.position)
                                 if (!e.pressed) {
                                     if (!held && !moved) s.click()
                                     break
