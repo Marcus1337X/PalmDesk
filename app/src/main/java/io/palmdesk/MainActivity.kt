@@ -100,7 +100,7 @@ private fun Home(model: DeskModel, p: Preferences) {
     val devices by model.devices.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val close = { sheet = "" }
-    val add = { selected = Device(); sheet = "添加电脑" }
+    val add = { selected = Device(); sheet = "添加设备" }
     BackHandler(settings) { settings = false }
     Column(Modifier.fillMaxSize().background(Brush.linearGradient(
         listOf(palette.primary.copy(.07f),Color.Transparent,palette.primary.copy(.035f)))),
@@ -116,7 +116,7 @@ private fun Home(model: DeskModel, p: Preferences) {
                         Icon(Glyph.DesktopWindows,null,Modifier.size(54.dp).align(Alignment.Center),Color.White)
                     }
                     Spacer(Modifier.height(24.dp))
-                    Box(Modifier.width(168.dp)) { Primary("添加电脑",add) }
+                    Box(Modifier.width(168.dp)) { Primary("添加设备",add) }
                 }
                 else -> LazyColumn(contentPadding = PaddingValues(18.dp,4.dp,18.dp,18.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -157,7 +157,7 @@ private fun Home(model: DeskModel, p: Preferences) {
                     if (i == 2) add() else settings = i == 0
                 },contentAlignment = Alignment.Center) {
                     if (active) Box(Modifier.align(Alignment.TopCenter).size(26.dp,3.dp).background(palette.primary,corner))
-                    Icon(icon,listOf("设置","设备","添加")[i],Modifier.size(25.dp),
+                    Icon(icon,listOf("设置","设备","添加设备")[i],Modifier.size(25.dp),
                         if (active) palette.primary else palette.onSurface)
                 }
             }
@@ -182,7 +182,7 @@ private fun Home(model: DeskModel, p: Preferences) {
                 }
             }
         }
-        else -> Editor(model,selected,sheet) { if (sheet == "添加电脑" && it) settings = false; close() }
+        else -> Editor(model,selected,sheet) { if (sheet == "添加设备" && it) settings = false; close() }
     }
 }
 
