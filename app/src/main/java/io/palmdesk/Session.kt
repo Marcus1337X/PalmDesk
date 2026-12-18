@@ -23,6 +23,7 @@ class Session(private val app: Application) {
     var device by mutableStateOf<Device?>(null)
     var phase by mutableStateOf(Phase.Loading)
     var error by mutableStateOf("")
+    var inputWarning by mutableStateOf(false)
     var trust by mutableStateOf<Trust?>(null)
     var frame by mutableStateOf<Bitmap?>(null)
     var revision by mutableIntStateOf(0)
@@ -84,6 +85,7 @@ class Session(private val app: Application) {
             add("/bpp:32")
             add("/gdi:sw")
             add("/rfx")
+            add("/kbd:unicode")
             add("/log-level:ERROR")
             add("/timeout:20000")
             add("+auto-reconnect")
@@ -215,6 +217,7 @@ class Session(private val app: Application) {
             handle = 0
             scope.launch(Dispatchers.IO) { Rdp.freerdp_free(old) }
         }
+        inputWarning = false
         frame = null
         shape = null
         hidden = false
@@ -283,10 +286,15 @@ class Session(private val app: Application) {
     }
     fun type(text: CharSequence) {
         if (phase != Phase.Online) return
+        val unicode = Rdp.freerdp_is_unicode_input_supported(handle)
         for (c in text) when {
             c == '\n' || c == '\r' -> tap(13)
             c == '\t' -> tap(9)
             (ctrl || alt) && c.isLetterOrDigit() && c.code < 128 -> tap(c.uppercaseChar().code)
+            !unicode -> {
+                inputWarning = true
+                return
+            }
             else -> {
                 Rdp.freerdp_send_unicodekey_event(handle,c.code,true)
                 Rdp.freerdp_send_unicodekey_event(handle,c.code,false)

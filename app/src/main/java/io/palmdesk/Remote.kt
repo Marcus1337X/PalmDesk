@@ -46,6 +46,12 @@ fun Remote(model: DeskModel,p: Preferences) {
         quit = false
         adjust = false
     }
+    LaunchedEffect(s.inputWarning) {
+        if (s.inputWarning) {
+            android.widget.Toast.makeText(ctx,"远程主机不支持 Unicode 输入，可通过共享剪贴板粘贴",android.widget.Toast.LENGTH_LONG).show()
+            s.inputWarning = false
+        }
+    }
     LaunchedEffect(bounds,s.phase) {
         if (s.phase == Phase.Ready && !keyboard) s.start(bounds,p)
     }

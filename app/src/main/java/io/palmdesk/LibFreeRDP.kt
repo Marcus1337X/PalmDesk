@@ -21,6 +21,7 @@ object LibFreeRDP {
     @JvmStatic external fun freerdp_update_graphics(i: Long, bitmap: Bitmap, x: Int, y: Int, w: Int, h: Int): Boolean
     @JvmStatic external fun freerdp_send_cursor_event(i: Long, x: Int, y: Int, flags: Int): Boolean
     @JvmStatic external fun freerdp_send_key_event(i: Long, vk: Int, down: Boolean): Boolean
+    @JvmStatic external fun freerdp_is_unicode_input_supported(i: Long): Boolean
     @JvmStatic external fun freerdp_send_unicodekey_event(i: Long, code: Int, down: Boolean): Boolean
     @JvmStatic external fun freerdp_send_clipboard_data(i: Long, data: String): Boolean
 

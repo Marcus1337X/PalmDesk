@@ -1,0 +1,28 @@
+# PalmDesk
+
+适合右手单指操作的 Android 远程桌面客户端。使用 Kotlin、Jetpack Compose 和 FreeRDP 3.34.2，直接连接启用了远程桌面的 Windows 主机。
+
+[下载 PalmDesk.apk](https://github.com/Marcus1337X/PalmDesk/raw/refs/heads/main/debug/PalmDesk.apk) · Android 10 及以上 · arm64-v8a · 调试构建
+
+## 使用
+
+- 点击底栏右侧的加号添加电脑。地址支持主机名、IPv4 和 IPv6，端口单独填写，默认为 3389。
+- 点击卡片连接，点击铅笔修改地址，长按卡片可编辑、复制地址或删除。未开启保存凭据时，刚输入的密码仅在内存中保留至下次连接或进程结束。
+- 首次连接或证书变更时，请通过可信渠道核对证书指纹。拒绝后可返回设备列表检查地址。
+- 触控板滑动移鼠标，轻点左击，长按右击。滑动左侧窄条滚动，轻点窄条锁定或释放鼠标左键。
+- 底栏左侧循环缩放，长按回到 100%。中间切换触控板与快捷键，长按调节触控板大小。右侧打开手机输入法。
+- 返回键依次关闭输入法、面板和会话。断开连接不会注销 Windows 用户。
+- 共享剪贴板默认开启，会在前台会话中与所连接的电脑同步纯文本。可在设置中关闭。UDP 为 FreeRDP 实验性功能，默认关闭。
+
+## 构建
+
+使用 Linux、JDK 17、Android SDK 35、Android NDK、CMake、Ninja、Git 和 Perl。设置 ANDROID_HOME 和 ANDROID_NDK_HOME 后在仓库根目录执行以下命令。
+
+```sh
+bash native.sh
+./gradlew :app:installPackage
+```
+
+原生构建脚本会下载固定版本的 FreeRDP 和其依赖。首次构建后，修改 Kotlin 代码只需运行第二条命令。每次打包覆盖 `debug/PalmDesk.apk`，不会自动安装。APK 使用本机 Android 调试密钥签名，独立 CI 构建的签名可能不同。
+
+设备信息保存在 Room 中，凭据使用 Android Keystore 保护的 AES-GCM 密钥加密，应用偏好使用 DataStore。协议层复用 [FreeRDP Android JNI](https://github.com/FreeRDP/FreeRDP/tree/3.34.2/client/Android)，许可证见 [licenses](app/src/main/assets/licenses)。
