@@ -1,20 +1,14 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 package io.palmdesk
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.platform.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
-import androidx.datastore.preferences.core.Preferences
 
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusRequester
@@ -26,28 +20,46 @@ import android.net.InetAddresses
 @Composable
 fun Panel(title: String, close: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(true),
-        containerColor = palette.surface, shape = RoundedCornerShape(topStart = 18.dp,topEnd = 18.dp)) {
+        containerColor = palette.surfaceContainerLow, shape = sheetShape,
+        dragHandle = { BottomSheetDefaults.DragHandle(width = 36.dp,height = 4.dp,color = palette.outline) }) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
             .padding(20.dp,0.dp,20.dp,22.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title,fontSize = 22.sp,fontWeight = FontWeight.SemiBold)
+            Text(title,style = MaterialTheme.typography.headlineSmall,modifier = Modifier.padding(bottom = 4.dp))
             body()
         }
     }
 }
 
 @Composable
+private fun fieldColors() = TextFieldDefaults.colors(
+    focusedContainerColor = palette.surfaceContainer,
+    unfocusedContainerColor = palette.surfaceContainer,
+    errorContainerColor = palette.surfaceContainer,
+    unfocusedIndicatorColor = palette.outline,
+    focusedIndicatorColor = palette.primary,
+    focusedLabelColor = palette.primary,
+    unfocusedLabelColor = palette.onSurfaceVariant,
+    cursorColor = palette.primary
+)
+
+@Composable
+private fun Modifier.fieldFrame() = fillMaxWidth().clip(corner).border(1.dp,palette.outlineVariant,corner)
+
+@Composable
 fun Field(label: String, value: String, error: String? = null, number: Boolean = false,
           change: (String) -> Unit) {
-    OutlinedTextField(value,change,Modifier.fillMaxWidth(),singleLine = true,
+    TextField(value,change,Modifier.fieldFrame(),singleLine = true,
+        shape = corner,colors = fieldColors(),
         label = { Text(label) },isError = error != null,
-        supportingText = error?.let { { Text(it) } },
         keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else KeyboardType.Text))
+    if (error != null) Text(error,color = palette.error,style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
 fun Password(value: String, saved: Boolean, change: (String) -> Unit) {
     var show by remember { mutableStateOf(false) }
-    OutlinedTextField(value,change,Modifier.fillMaxWidth(),singleLine = true,
+    TextField(value,change,Modifier.fieldFrame(),singleLine = true,
+        shape = corner,colors = fieldColors(),
         label = { Text(if (saved) "密码（已保存）" else "密码") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
@@ -85,20 +97,18 @@ fun Editor(m: DeskModel,d: Device,title: String,done: (Boolean) -> Unit) {
     val number = port.toIntOrNull() ?: 0
     val badPort = number !in 1..65535
     Panel(title,{ done(false) }) {
-        OutlinedTextField(address,{ address = it },Modifier.fillMaxWidth().focusRequester(focus),
+        TextField(address,{ address = it },Modifier.focusRequester(focus).fieldFrame(),
+            shape = corner,colors = fieldColors(),
             label = { Text("电脑地址") },singleLine = true, isError = validate && badHost,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            supportingText = if (validate && badHost) ({ Text("请输入有效的 IPv4、IPv6 地址或主机名") }) else null)
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+        if (validate && badHost) Text("请输入有效的 IPv4、IPv6 地址或主机名",color = palette.error,style = MaterialTheme.typography.bodySmall)
         if (quick) LaunchedEffect(Unit) { focus.requestFocus() }
         else {
             Field("端口",port,if (validate && badPort) "端口范围为 1 至 65535" else null,true) { port = it }
             Field("易记名称（选填）",name) { name = it }
             Field("用户名（留空时连接前询问）",user) { user = it }
             Password(password.orEmpty(),password == null && d.secret != null) { password = it }
-            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                Text("保存凭据",Modifier.weight(1f))
-                Switch(save,{ save = it })
-            }
+            SwitchRow("保存凭据",save) { save = it }
         }
         Primary("保存") {
             validate = true

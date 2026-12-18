@@ -4,7 +4,6 @@ package io.palmdesk
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -25,6 +24,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.lazy.*
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
@@ -49,21 +52,8 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 model.errors.collect { Toast.makeText(this@MainActivity,it,Toast.LENGTH_LONG).show() }
             }
-            val colors = if (dark) darkColorScheme(
-                primary = Color(0xff65bfff), onPrimary = Color(0xff002842),
-                background = Color(0xff1b2027), surface = Color(0xff272c33),
-                surfaceContainerLow = Color(0xff242a31), surfaceVariant = Color(0xff353c46),
-                onSurfaceVariant = Color(0xffbac5d1), outlineVariant = Color(0xff41464c)
-            ) else lightColorScheme(
-                primary = Color(0xff0067b8), onPrimary = Color.White,
-                background = Color(0xfff1f5fa), surface = Color(0xfffdfdfe),
-                surfaceContainerLow = Color(0xfff6f9fe), surfaceVariant = Color(0xffe4ecf5),
-                onSurfaceVariant = Color(0xff525e6b), outlineVariant = Color(0xffdde2e9)
-            )
-            MaterialTheme(colorScheme = colors, shapes = Shapes(
-                small = RoundedCornerShape(5.dp), medium = RoundedCornerShape(9.dp),
-                large = RoundedCornerShape(13.dp), extraLarge = RoundedCornerShape(18.dp))) {
-                Box(Modifier.fillMaxSize().background(if (online) Color.Black else colors.background)) {
+            DeskTheme(dark) {
+                Box(Modifier.fillMaxSize().background(if (online) Color.Black else palette.background)) {
                     if (model.session.device == null) Home(model,p)
                     else Box(Modifier.fillMaxSize().safeDrawingPadding()) { Remote(model,p) }
                 }
@@ -74,21 +64,11 @@ class MainActivity : ComponentActivity() {
     override fun onPause() { model.session.foreground(false); super.onPause() }
 }
 
-val palette @Composable get() = MaterialTheme.colorScheme
-val corner = RoundedCornerShape(8.dp)
-
-@Composable
-fun Primary(label: String, run: () -> Unit) {
-    Button(onClick = run, shape = corner, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-        Text(label,fontSize = 16.sp)
-    }
-}
-
 @Composable
 fun Confirm(title: String, label: String, close: () -> Unit, run: () -> Unit) {
-    AlertDialog(onDismissRequest = close, title = { Text(title,fontSize = 19.sp) },
+    AlertDialog(onDismissRequest = close, shape = MaterialTheme.shapes.large, containerColor = palette.surface, title = { Text(title,fontSize = 19.sp) },
         confirmButton = { Button(onClick = run,shape = corner) { Text(label) } },
-        dismissButton = { TextButton(onClick = close) { Text("取消") } })
+        dismissButton = { OutlinedButton(onClick = close,shape = corner,border = BorderStroke(1.dp,palette.outlineVariant)) { Text("取消") } })
 }
 
 @Composable
@@ -106,39 +86,44 @@ private fun Home(model: DeskModel, p: Preferences) {
         horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.weight(1f).widthIn(max = 580.dp).fillMaxWidth()) {
             Text(if (settings) "设置" else "设备", fontSize = 30.sp,fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(22.dp,20.dp,20.dp,16.dp))
+                modifier = Modifier.padding(20.dp,18.dp,20.dp,16.dp))
             when {
                 settings -> Settings(model,p)
                 devices.isEmpty() -> Column(Modifier.fillMaxSize(),Arrangement.Center,Alignment.CenterHorizontally) {
-                    Box(Modifier.size(132.dp,90.dp).clip(RoundedCornerShape(16.dp))) {
+                    Box(Modifier.size(132.dp,90.dp).shadow(3.dp,panelShape).clip(panelShape)) {
                         Bloom()
                         Icon(Glyph.DesktopWindows,null,Modifier.size(54.dp).align(Alignment.Center),Color.White)
                     }
                     Spacer(Modifier.height(24.dp))
                     Box(Modifier.width(168.dp)) { Primary("添加设备",add) }
                 }
-                else -> LazyColumn(contentPadding = PaddingValues(18.dp,4.dp,18.dp,18.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                else -> LazyColumn(contentPadding = PaddingValues(16.dp,4.dp,16.dp,20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     items(devices,key = { it.id }) { d ->
-                        Surface(shape = RoundedCornerShape(14.dp),shadowElevation = 3.dp,
-                            modifier = Modifier.fillMaxWidth().combinedClickable(
+                        Surface(shape = panelShape, shadowElevation = 2.dp,
+                            border = BorderStroke(1.dp,palette.onSurface.copy(.08f)),
+                            modifier = Modifier.fillMaxWidth()) {
+                            Box(Modifier.clip(panelShape).combinedClickable(
                                 onLongClick = { selected = d; sheet = "操作" },
                                 onClick = { model.login(d) })) {
-                            Box {
                                 Bloom()
                                 Column {
                                     Spacer(Modifier.fillMaxWidth().aspectRatio(1.96f))
-                                    Row(Modifier.fillMaxWidth().background(palette.surface.copy(.89f))
-                                        .padding(start = 18.dp,end = 6.dp,top = 10.dp,bottom = 10.dp),
+                                    HorizontalDivider(color = Color.White.copy(.36f))
+                                    Row(Modifier.fillMaxWidth().background(palette.surface.copy(.91f))
+                                        .padding(start = 16.dp,end = 8.dp,top = 12.dp,bottom = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
+                                        Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(d.title,fontWeight = FontWeight.SemiBold,fontSize = 18.sp,
                                                 maxLines = 1,overflow = TextOverflow.Ellipsis)
                                             if (d.name.isNotEmpty()) Detail(d.host)
                                             Detail(d.user.ifEmpty { "连接时询问" })
                                         }
                                         IconButton({ selected = d; sheet = "修改地址" }) {
-                                            Icon(Glyph.Edit,"快速修改地址",Modifier.size(21.dp))
+                                            Box(Modifier.size(34.dp).background(palette.surface.copy(.75f),corner)
+                                                .border(1.dp,palette.onSurface.copy(.09f),corner),contentAlignment = Alignment.Center) {
+                                                Icon(Glyph.Edit,"快速修改地址",Modifier.size(19.dp))
+                                            }
                                         }
                                     }
                                 }
@@ -149,15 +134,18 @@ private fun Home(model: DeskModel, p: Preferences) {
             }
         }
         HorizontalDivider(color = palette.outlineVariant)
-        Row(Modifier.background(palette.surface).height(62.dp)) {
-            listOf(Glyph.Settings,Glyph.DesktopWindows,Glyph.Add).forEachIndexed { i, icon ->
+        Row(Modifier.fillMaxWidth().background(palette.surface.copy(.84f)).height(60.dp)) {
+            val icons = listOf(if (settings) Glyph.SettingsFilled else Glyph.Settings,
+                if (settings) Glyph.DesktopWindows else Glyph.DesktopFilled, Glyph.Add)
+            icons.forEachIndexed { i, icon ->
                 val active = i == if (settings) 0 else 1
-                Box(Modifier.weight(1f).fillMaxHeight().clickable {
-                    if (i == 2) add() else settings = i == 0
-                },contentAlignment = Alignment.Center) {
-                    if (active) Box(Modifier.align(Alignment.TopCenter).size(26.dp,3.dp).background(palette.primary,corner))
-                    Icon(icon,listOf("设置","设备","添加设备")[i],Modifier.size(25.dp),
+                val mark by animateDpAsState(if (active) 20.dp else 0.dp,tween(160),label = "page")
+                Box(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 4.dp,vertical = 4.dp)
+                    .clip(MaterialTheme.shapes.small).semantics { if (i != 2) this.selected = active }
+                    .clickable { if (i == 2) add() else settings = i == 0 }, contentAlignment = Alignment.Center) {
+                    Icon(icon,listOf("设置","设备","添加设备")[i],Modifier.size(24.dp),
                         if (active) palette.primary else palette.onSurface)
+                    Box(Modifier.align(Alignment.BottomCenter).width(mark).height(3.dp).background(palette.primary,corner))
                 }
             }
         }
@@ -169,15 +157,16 @@ private fun Home(model: DeskModel, p: Preferences) {
         }
         "操作" -> Panel(selected.title,close) {
             listOf("编辑设备","复制 IP","删除").forEachIndexed { i,label ->
-                Row(Modifier.fillMaxWidth().clickable {
+                Row(Modifier.fillMaxWidth().clip(corner).clickable {
                     if (i == 1) {
                         ctx.getSystemService(android.content.ClipboardManager::class.java)
                             .setPrimaryClip(android.content.ClipData.newPlainText("IP",selected.host))
                         close()
                     } else sheet = label
-                }.height(54.dp),verticalAlignment = Alignment.CenterVertically) {
-                    Icon(listOf(Glyph.Edit,Glyph.ContentCopy,Glyph.Delete)[i],null)
-                    Text(label,Modifier.padding(start = 16.dp))
+                }.height(52.dp).padding(horizontal = 8.dp),verticalAlignment = Alignment.CenterVertically) {
+                    val tint = if (i == 2) palette.error else palette.onSurface
+                    Icon(listOf(Glyph.Edit,Glyph.ContentCopy,Glyph.Delete)[i],null,Modifier.size(20.dp),tint)
+                    Text(label,Modifier.padding(start = 14.dp),color = tint)
                 }
             }
         }

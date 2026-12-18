@@ -1,17 +1,13 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 package io.palmdesk
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.datastore.preferences.core.Preferences
@@ -31,29 +27,33 @@ fun Settings(m: DeskModel,p: Preferences) {
         m.set(Mic,if (it) 1 else 0)
     }
     @Composable fun toggle(o: Option,label: String) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp),verticalAlignment = Alignment.CenterVertically) {
-            Text(label,Modifier.weight(1f))
-            Switch(p.on(o),{
-                if (o == Mic && it) mic.launch(android.Manifest.permission.RECORD_AUDIO)
-                else m.set(o,if (it) 1 else 0)
-            },colors = SwitchDefaults.colors(checkedTrackColor = palette.primary,checkedThumbColor = palette.onPrimary))
+        SwitchRow(label,p.on(o)) {
+            if (o == Mic && it) mic.launch(android.Manifest.permission.RECORD_AUDIO)
+            else m.set(o,if (it) 1 else 0)
         }
     }
     @Composable fun choice(o: Option,label: String,vararg entries: String) {
         var menu by remember { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth().clickable { menu = true }.heightIn(min = 54.dp),
+        Row(Modifier.fillMaxWidth().clip(corner).clickable { menu = true }.heightIn(min = 54.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(label,Modifier.weight(1f))
             Box {
-                Text(entries[p[o]],color = palette.primary)
-                DropdownMenu(menu,{ menu = false }) {
+                Row(Modifier.background(palette.surfaceContainer,corner)
+                    .border(1.dp,palette.outlineVariant,corner)
+                    .padding(horizontal = 10.dp,vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(entries[p[o]],fontSize = 14.sp)
+                    Icon(Glyph.ExpandMore,null,Modifier.padding(start = 10.dp).size(16.dp),palette.onSurfaceVariant)
+                }
+                DropdownMenu(menu,{ menu = false },shape = panelShape, containerColor = palette.surface, border = BorderStroke(1.dp,palette.outlineVariant)) {
                     entries.forEachIndexed { i,t ->
-                        DropdownMenuItem(text = { Text(t) },onClick = { m.set(o,i); menu = false },
-                            trailingIcon = { if (i == p[o]) Icon(Glyph.Check,null,tint = palette.primary) })
+                        DropdownMenuItem(text = { Text(t) },
+                            modifier = Modifier.padding(horizontal = 4.dp).clip(corner)
+                                .background(if (i == p[o]) palette.primary.copy(.09f) else Color.Transparent),onClick = { m.set(o,i); menu = false },
+                            trailingIcon = { if (i == p[o]) Icon(Glyph.Check,null,Modifier.size(18.dp),palette.primary) })
                     }
                 }
             }
-            Icon(Glyph.ExpandMore,null)
         }
     }
     @Composable fun range(o: Option,label: String,min: Int,max: Int) {
@@ -63,13 +63,16 @@ fun Settings(m: DeskModel,p: Preferences) {
             Text(label,Modifier.weight(1f))
             Text(if (o == Speed) "${n/10f}×" else "$n%",color = palette.primary)
         }
-        Slider(preview ?: n.toFloat(),{ preview = it },valueRange = min.toFloat()..max.toFloat(),
-            onValueChangeFinished = { m.set(o,n); preview = null })
+        DeskSlider(label,preview ?: n.toFloat(),min.toFloat()..max.toFloat(),
+            change = { preview = it },finish = {
+                m.set(o,preview?.roundToInt() ?: n)
+                preview = null
+            })
     }
     @Composable fun number(o: Option,label: String,bounds: IntRange) {
         var input by remember(epoch) { mutableStateOf(p[o].toString()) }
         val valid = (input.toIntOrNull() ?: 0) in bounds
-        Box(Modifier.onFocusChanged { if (!it.hasFocus && !valid) input = p[o].toString() }) {
+        Column(Modifier.onFocusChanged { if (!it.hasFocus && !valid) input = p[o].toString() }) {
             Field(label,input,if (valid) null else "范围 ${bounds.first}–${bounds.last}",true) {
                 input = it
                 val n = it.toIntOrNull() ?: 0
@@ -77,36 +80,53 @@ fun Settings(m: DeskModel,p: Preferences) {
             }
         }
     }
+    @Composable fun divider() {
+        HorizontalDivider(thickness = Dp.Hairline, color = palette.outlineVariant)
+    }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Group(Glyph.Tune,"常规") {
             choice(Option.Theme,"主题","跟随系统","浅色","深色")
+            divider()
             toggle(Awake,"会话期间保持屏幕常亮")
+            divider()
             toggle(Udp,"UDP 传输")
+            divider()
             toggle(Haptic,"触感反馈")
         }
         Group(Glyph.DesktopWindows,"显示") {
             choice(Rotation,"屏幕方向","锁定纵向","锁定横向","跟随设备")
+            divider()
             choice(Custom,"分辨率","匹配此设备","自定义")
             if (p.on(Custom)) {
-                number(Width,"宽度 (px)",200..8192)
-                number(Height,"高度 (px)",200..8192)
-                number(Option.Scale,"显示缩放 (%)",100..500)
+                Column(Modifier.padding(vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    number(Width,"宽度 (px)",200..8192)
+                    number(Height,"高度 (px)",200..8192)
+                    number(Option.Scale,"显示缩放 (%)",100..500)
+                }
             }
+            divider()
             toggle(Hardware,"硬件加速")
         }
         Group(Glyph.TouchApp,"触控板与虚拟按键") {
             range(Pad,"触控板宽度",30,70)
+            divider()
             range(Speed,"指针速度",5,20)
+            divider()
             toggle(Acceleration,"指针加速")
+            divider()
             range(Opacity,"虚拟按键透明度",30,100)
         }
         Group(Glyph.VolumeUp,"设备与音频重定向") {
             toggle(Option.Clipboard,"共享剪贴板")
+            divider()
             choice(Audio,"声音","不播放","在手机播放","在远程电脑播放")
+            divider()
             toggle(Mic,"麦克风重定向")
         }
-        OutlinedButton({ reset = true },Modifier.fillMaxWidth().height(48.dp),shape = corner) {
+        OutlinedButton({ reset = true },Modifier.fillMaxWidth().heightIn(min = 48.dp),shape = corner,
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = palette.surface,contentColor = palette.onSurface),
+            border = BorderStroke(1.dp,palette.outlineVariant)) {
             Text("恢复默认设置")
         }
         Spacer(Modifier.height(12.dp))
@@ -124,8 +144,8 @@ private fun Group(icon: ImageVector,title: String,content: @Composable ColumnSco
             Icon(icon,null,Modifier.size(20.dp),palette.primary)
             Text(title,Modifier.padding(start = 9.dp),fontWeight = FontWeight.SemiBold)
         }
-        Surface(shape = MaterialTheme.shapes.medium,border = BorderStroke(1.dp,palette.outlineVariant)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp,vertical = 4.dp),content = content)
+        Surface(shape = panelShape,color = palette.surface.copy(.82f),border = BorderStroke(1.dp,palette.outlineVariant)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp,vertical = 2.dp),content = content)
         }
     }
 }

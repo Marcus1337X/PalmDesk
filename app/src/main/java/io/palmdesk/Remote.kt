@@ -79,13 +79,13 @@ fun Remote(model: DeskModel,p: Preferences) {
                     if (keys && !adjust) Keys(s,p,pulse,Modifier.align(Alignment.BottomCenter))
                     else Touchpad(s,p,width,pulse)
                     if (adjust) Surface(Modifier.align(Alignment.TopCenter).padding(12.dp),
-                        shape = corner,shadowElevation = 4.dp) {
+                        shape = panelShape,border = BorderStroke(1.dp,palette.outlineVariant),shadowElevation = 4.dp) {
                         Row(Modifier.padding(horizontal = 12.dp),verticalAlignment = Alignment.CenterVertically) {
                             Text("$width%")
-                            Slider(width.toFloat(),{ preview = it },Modifier.weight(1f).padding(horizontal = 10.dp),
-                                valueRange = 30f..70f,onValueChangeFinished = {
-                                    model.set(Option.Pad,width)
-                                })
+                            DeskSlider("触控板宽度",width.toFloat(),30f..70f,
+                                Modifier.weight(1f).padding(horizontal = 10.dp),
+                                change = { preview = it },
+                                finish = { model.set(Option.Pad,preview?.roundToInt() ?: width) })
                             IconButton({ model.set(Option.Pad,width); adjust = false; preview = null }) {
                                 Icon(Glyph.Check,"完成")
                             }
@@ -94,11 +94,14 @@ fun Remote(model: DeskModel,p: Preferences) {
                 }
             } else Column(Modifier.align(Alignment.Center).padding(26.dp).verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(Glyph.DesktopWindows,null,Modifier.size(54.dp),palette.primary)
+                Box(Modifier.size(78.dp).background(palette.primary.copy(.10f),panelShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Glyph.DesktopWindows,null,Modifier.size(44.dp),palette.primary)
+                }
                 Text(d.title,fontSize = 22.sp,fontWeight = FontWeight.SemiBold)
                 if (s.phase == Phase.Failed) {
-                    Text(s.error)
-                    Button({ s.retry() },shape = corner) { Text("重试") }
+                    Text(s.error,color = palette.error)
+                    Box(Modifier.width(160.dp)) { Primary("重试",s::retry) }
                 } else {
                     if (s.phase != Phase.Login) CircularProgressIndicator(Modifier.size(26.dp),strokeWidth = 3.dp)
                     Text(when(s.phase) {
@@ -111,7 +114,8 @@ fun Remote(model: DeskModel,p: Preferences) {
                 TextButton({ s.close() }) { Text("取消") }
             }
         }
-        Row(Modifier.fillMaxWidth().height(44.dp).background(palette.surface)) {
+        if (online) HorizontalDivider(thickness = Dp.Hairline,color = palette.outlineVariant)
+        Row(Modifier.fillMaxWidth().height(44.dp).background(if (online) palette.surface else Color.Transparent)) {
             if (online) {
                 Tool(Glyph.ZoomIn,"缩放","$zoom%",hold = { zoom = 100 }) {
                     val levels = listOf(100,115,130,150,175,200)
@@ -122,7 +126,7 @@ fun Remote(model: DeskModel,p: Preferences) {
                     s.release()
                     if (adjust) adjust = false else keys = !keys
                 }
-                Tool(Glyph.Keyboard,"手机输入法") { desktop.keyboard(!keyboard) }
+                Tool(if (keyboard) Glyph.KeyboardFilled else Glyph.Keyboard,"手机输入法",active = keyboard) { desktop.keyboard(!keyboard) }
             }
         }
     }
@@ -149,10 +153,10 @@ fun Remote(model: DeskModel,p: Preferences) {
 }
 
 @Composable
-private fun RowScope.Tool(icon: ImageVector,label: String,value: String = "",hold: (() -> Unit)? = null,click: () -> Unit) {
-    Row(Modifier.weight(1f).fillMaxHeight().combinedClickable(onClick = click,onLongClick = hold),
+private fun RowScope.Tool(icon: ImageVector,label: String,value: String = "",active: Boolean = false,hold: (() -> Unit)? = null,click: () -> Unit) {
+    Row(Modifier.weight(1f).fillMaxHeight().padding(3.dp).clip(corner).combinedClickable(onClick = click,onLongClick = hold),
         verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.Center) {
-        Icon(icon,label,Modifier.size(21.dp))
+        Icon(icon,label,Modifier.size(22.dp),if (active) palette.primary else palette.onSurface)
         if (value.isNotEmpty()) Text(value,Modifier.padding(start = 5.dp),fontSize = 13.sp)
     }
 }
@@ -160,7 +164,7 @@ private fun RowScope.Tool(icon: ImageVector,label: String,value: String = "",hol
 @Composable
 private fun Keys(s: Session,p: Preferences,pulse: () -> Unit,mod: Modifier) {
     val labels = listOf("Esc","Tab","Ctrl","Alt","全选","复制","粘贴","删除")
-    Column(mod.widthIn(max = 520.dp).background(palette.surface.copy(p[Option.Opacity]/100f))) {
+    Column(mod.widthIn(max = 520.dp).clip(RoundedCornerShape(topStart = 10.dp,topEnd = 10.dp)).background(palette.surface.copy(p[Option.Opacity]/100f))) {
         repeat(2) { row ->
             HorizontalDivider(color = palette.outlineVariant)
             Row(Modifier.fillMaxWidth().height(52.dp)) {
@@ -182,6 +186,8 @@ private fun Keys(s: Session,p: Preferences,pulse: () -> Unit,mod: Modifier) {
                                 7 -> s.tap(46)
                             }
                         },contentAlignment = Alignment.Center) {
+                        if (held) Icon(Glyph.LockFilled,"已锁定",Modifier.align(Alignment.TopEnd)
+                            .padding(4.dp).size(12.dp),palette.onPrimary)
                         Text(labels[index],color = if (held) palette.onPrimary else palette.onSurface)
                     }
                 }
@@ -199,11 +205,11 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { fling?.cancel() }
     BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp),contentAlignment = Alignment.BottomEnd) {
         val size = minOf((maxWidth+20.dp)*(width/100f),maxHeight,maxWidth-48.dp)
-        val shape = RoundedCornerShape(13.dp)
+        val shape = panelShape
         Row(Modifier.height(size),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.width(42.dp).fillMaxHeight().clip(shape)
                 .background(if (s.drag) palette.primary else palette.surface.copy(.74f))
-                .border(1.dp,Color.White.copy(.45f),shape)
+                .border(1.dp,Brush.verticalGradient(listOf(Color.White.copy(.60f),Color.Black.copy(.12f))),shape)
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val start = awaitFirstDown()
@@ -244,11 +250,11 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                         }
                     }
                 },contentAlignment = Alignment.Center) {
-                Icon(if (s.drag) Glyph.Lock else Glyph.SwapVert,
-                    if (s.drag) "释放拖拽" else "滚轮与拖拽锁",tint = if (s.drag) palette.onPrimary else palette.onSurface)
+                Icon(if (s.drag) Glyph.LockFilled else Glyph.SwapVert,
+                    if (s.drag) "释放拖拽" else "滚轮与拖拽锁",Modifier.size(20.dp),tint = if (s.drag) palette.onPrimary else palette.onSurface)
             }
             Box(Modifier.size(size).clip(shape).background(palette.surface.copy(.34f))
-                .border(1.dp,Color.White.copy(.55f),shape)
+                .border(1.dp,Brush.verticalGradient(listOf(Color.White.copy(.64f),Color.White.copy(.24f))),shape)
                 .pointerInput(p) {
                     awaitEachGesture {
                         val start = awaitFirstDown()
