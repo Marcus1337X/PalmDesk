@@ -7,6 +7,10 @@ if [[ ! -d native/fr ]]; then
 fi
 test "$(git -C native/fr rev-parse HEAD)" = f7bb5b712d625c4213db35ec2b3d2688cf971ff7
 sed -i 's/make -j SHLIB/make -j4 SHLIB/g' native/fr/client/Android/cmake/ExternalOpenSSL.cmake
+opts=native/fr/client/Android/cmake/ExternalFreeRDP.cmake
+if ! grep -q WITH_RDPEUDP "$opts"; then
+  sed -i '/^set(FREERDP_EXTRA_CMAKE_ARGS/a\    -DWITH_RDPEUDP:BOOL=ON' "$opts"
+fi
 cmake -S native/fr/client/Android/Studio/freeRDPCore/src/main/cpp -B native/out \
   --toolchain "$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a \
   -DANDROID_PLATFORM=android-29 -DCMAKE_BUILD_TYPE=Release -GNinja \
