@@ -56,7 +56,6 @@ internal class TouchTrail(private val scope: CoroutineScope) {
             previous = end
         }
         val alpha = (1f - (now - head.time) / lifetime.toFloat()).coerceIn(0f,1f)
-        drawCircle(color.copy(alpha = .16f * alpha), 9.dp.toPx(), head.position)
         drawCircle(color.copy(alpha = .54f * alpha), 4.dp.toPx(), head.position)
     }
 }

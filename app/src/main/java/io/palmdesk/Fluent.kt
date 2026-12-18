@@ -71,8 +71,7 @@ fun Primary(label: String, run: () -> Unit) {
     Button(
         onClick = run, shape = corner, interactionSource = source,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = palette.primary.copy(if (down) .82f else 1f)),
-        border = BorderStroke(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.16f),Color.Black.copy(.16f))))
+        colors = ButtonDefaults.buttonColors(containerColor = palette.primary.copy(if (down) .82f else 1f))
     ) { Text(label, fontWeight = FontWeight.Medium) }
 }
 

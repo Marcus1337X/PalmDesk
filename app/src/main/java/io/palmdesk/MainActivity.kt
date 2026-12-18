@@ -81,8 +81,7 @@ private fun Home(model: DeskModel, p: Preferences) {
     val close = { sheet = "" }
     val add = { selected = Device(); sheet = "添加设备" }
     BackHandler(settings) { settings = false }
-    Column(Modifier.fillMaxSize().background(Brush.linearGradient(
-        listOf(palette.primary.copy(.07f),Color.Transparent,palette.primary.copy(.035f)))).safeDrawingPadding(),
+    Column(Modifier.fillMaxSize().safeDrawingPadding(),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.weight(1f).widthIn(max = 580.dp).fillMaxWidth()) {
             Text(if (settings) "设置" else "设备", fontSize = 30.sp,fontWeight = FontWeight.SemiBold,
@@ -109,7 +108,6 @@ private fun Home(model: DeskModel, p: Preferences) {
                                 Bloom()
                                 Column {
                                     Spacer(Modifier.fillMaxWidth().aspectRatio(1.96f))
-                                    HorizontalDivider(color = Color.White.copy(.36f))
                                     Row(Modifier.fillMaxWidth().background(palette.surface.copy(.91f))
                                         .padding(start = 16.dp,end = 8.dp,top = 12.dp,bottom = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
@@ -120,10 +118,7 @@ private fun Home(model: DeskModel, p: Preferences) {
                                             Detail(d.user.ifEmpty { "连接时询问" })
                                         }
                                         IconButton({ selected = d; sheet = "修改地址" }) {
-                                            Box(Modifier.size(34.dp).background(palette.surface.copy(.75f),corner)
-                                                .border(1.dp,palette.onSurface.copy(.09f),corner),contentAlignment = Alignment.Center) {
-                                                Icon(Glyph.Edit,"快速修改地址",Modifier.size(19.dp))
-                                            }
+                                            Icon(Glyph.Edit,"快速修改地址",Modifier.size(20.dp))
                                         }
                                     }
                                 }
@@ -197,7 +192,6 @@ private fun BoxScope.Bloom() {
             drawPath(ribbon,Brush.linearGradient(listOf(Color(0xff001993),Color(0xff0879ff),
                 Color(0xff7becff),Color(0xff148aff),Color(0xff0334c7),Color(0xff000f66)),
                 Offset(w*.1f,h*(.28f+t*.6f)),Offset(w*.95f,h*(.9f-t*.55f))))
-            drawPath(ribbon,Color.White.copy(.32f),style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
         }
     }
 }

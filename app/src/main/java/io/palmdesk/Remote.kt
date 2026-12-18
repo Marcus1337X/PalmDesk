@@ -213,7 +213,6 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
         Row(Modifier.height(size),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.width(42.dp).fillMaxHeight().clip(shape)
                 .background(if (s.drag) palette.primary else palette.surface.copy(.74f))
-                .border(1.dp,Brush.verticalGradient(listOf(Color.White.copy(.60f),Color.Black.copy(.12f))),shape)
                 .drawBehind { wheelTrail.draw(this,wheelInk) }
                 .pointerInput(Unit) {
                     awaitEachGesture {
@@ -261,7 +260,6 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                     if (s.drag) "释放拖拽" else "滚轮与拖拽锁",Modifier.size(20.dp),tint = if (s.drag) palette.onPrimary else palette.onSurface)
             }
             Box(Modifier.size(size).clip(shape).background(palette.surface.copy(.34f))
-                .border(1.dp,Brush.verticalGradient(listOf(Color.White.copy(.64f),Color.White.copy(.24f))),shape)
                 .drawBehind { padTrail.draw(this,padInk) }
                 .pointerInput(p) {
                     awaitEachGesture {
