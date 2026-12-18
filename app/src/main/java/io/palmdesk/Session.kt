@@ -1,0 +1,288 @@
+package io.palmdesk
+
+import android.app.Application
+import android.content.*
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
+import androidx.datastore.preferences.core.Preferences
+import com.freerdp.freerdpcore.services.LibFreeRDP as Rdp
+import kotlinx.coroutines.*
+import java.util.concurrent.CompletableFuture
+
+enum class Phase { Loading, Login, Ready, Connecting, Online, Retry, Failed, Closing }
+data class Trust(val description: String, val answer: CompletableFuture<Int> = CompletableFuture())
+data class Pointer(val bitmap: Bitmap, val x: Int, val y: Int)
+
+class Session(private val app: Application) {
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    var device by mutableStateOf<Device?>(null)
+    var phase by mutableStateOf(Phase.Loading)
+    var error by mutableStateOf("")
+    var trust by mutableStateOf<Trust?>(null)
+    var frame by mutableStateOf<Bitmap?>(null)
+    var revision by mutableIntStateOf(0)
+    var cursor by mutableStateOf(Offset.Zero)
+    var shape by mutableStateOf<Pointer?>(null)
+    var hidden by mutableStateOf(false)
+    var drag by mutableStateOf(false)
+    var ctrl by mutableStateOf(false)
+    var alt by mutableStateOf(false)
+    @Volatile var handle = 0L
+    @Volatile var authFailed = false
+    private var username = ""
+    private var password = ""
+    private var foreground = true
+    private var sharing = false
+    private val clipboard = app.getSystemService(ClipboardManager::class.java)
+    private var lastClip: String? = null
+    private val listener = ClipboardManager.OnPrimaryClipChangedListener { sendClipboard() }
+
+    fun prepare(d: Device, pass: String?) {
+        error = ""
+        username = d.user
+        password = pass.orEmpty()
+        phase = if (username.isBlank() || pass == null) Phase.Login else Phase.Ready
+    }
+
+    fun credentials(user: String, pass: String) {
+        username = user
+        password = pass.ifEmpty { password }
+        error = ""
+        phase = Phase.Ready
+    }
+
+    fun start(size: IntSize, p: Preferences) {
+        val d = device ?: return
+        if (phase != Phase.Ready || size.width == 0 || size.height == 0) return
+        phase = Phase.Connecting
+        authFailed = false
+        error = ""
+        val custom = p.on(Option.Custom)
+        val w = if (custom) p[Option.Width] else size.width.coerceIn(200,8192)
+        val h = if (custom) p[Option.Height] else size.height.coerceIn(200,8192)
+        val host = if (':' in d.host) "[${d.host}]" else d.host
+        sharing = p.on(Option.Clipboard)
+        val args = buildList {
+            add("PalmDesk")
+            add("/v:$host")
+            add("/port:${d.port}")
+            add("/u:$username")
+            add("/p:$password")
+            add("/sec:rdp:off,tls:on,nla:on")
+            add("/size:${w}x$h")
+            add("/bpp:32")
+            add("/gdi:sw")
+            add("/log-level:ERROR")
+            add("+auto-reconnect")
+            add("/auto-reconnect-max-retries:3")
+            if (custom) {
+                add("/scale-desktop:${p[Option.Scale]}")
+                add("/scale-device:100")
+            }
+            if (p.on(Option.Udp)) add("/multitransport:udp")
+            add(if (sharing) "+clipboard" else "-clipboard")
+            add("/audio-mode:${listOf(2,0,1)[p[Option.Audio]]}")
+            if (p[Option.Audio] == 1) add("/sound")
+            if (p.on(Option.Mic) && app.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == 0)
+                add("/microphone")
+        }.toTypedArray()
+        scope.launch {
+            val instance = withContext(Dispatchers.IO) {
+                val i = Rdp.freerdp_new(app)
+                if (i != 0L && !Rdp.freerdp_parse_arguments(i,args)) {
+                    Rdp.freerdp_free(i)
+                    0L
+                } else i
+            }
+            handle = instance
+            if (phase == Phase.Closing) finish()
+            else if (instance == 0L) fail("无法初始化 RDP，请检查连接参数")
+            else {
+                Rdp.active = this@Session
+                Rdp.freerdp_set_foreground(instance, foreground)
+                if (!Rdp.freerdp_connect(instance)) fail("无法启动连接线程")
+            }
+        }
+    }
+
+    // Only the FreeRDP worker waits for a trust decision.
+    fun verify(message: String): Int {
+        val request = Trust(message)
+        main.post {
+            if (phase == Phase.Closing) request.answer.complete(0)
+            else trust = request
+        }
+        return request.answer.get()
+    }
+    fun confirm(allow: Boolean) {
+        if (!allow) error = "未信任服务器证书"
+        trust?.answer?.complete(if (allow) 1 else 0)
+        trust = null
+    }
+    fun resize(w: Int, h: Int) {
+        frame = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
+        cursor = Offset(w/2f,h/2f)
+    }
+    fun paint(i: Long, x: Int, y: Int, w: Int, h: Int) {
+        val b = frame ?: return
+        if (Rdp.freerdp_update_graphics(i,b,x,y,w,h)) revision++
+    }
+    fun pointer(pixels: IntArray?, w: Int, h: Int, x: Int, y: Int) {
+        if (pixels == null || w <= 0 || h <= 0) return
+        shape = Pointer(Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888),x,y)
+        hidden = false
+    }
+    fun hidePointer(hide: Boolean) { hidden = hide; shape = null }
+    fun connected() {
+        main.post {
+            if (phase != Phase.Closing) {
+                phase = Phase.Online
+                password = ""
+                if (sharing) {
+                    clipboard.removePrimaryClipChangedListener(listener)
+                    clipboard.addPrimaryClipChangedListener(listener)
+                }
+                mouse(0x800)
+            }
+        }
+    }
+    fun disconnecting() { main.post { release() } }
+    fun reconnecting() {
+        main.post {
+            if (phase != Phase.Closing) {
+                release()
+                phase = Phase.Retry
+            }
+        }
+    }
+    fun ended(i: Long) {
+        val reason = Rdp.freerdp_get_last_error_string(i)
+        main.post {
+            if (phase == Phase.Closing) finish()
+            else {
+                val r = reason.lowercase()
+                val message = when {
+                    error.isNotEmpty() -> error
+                    authFailed || listOf("password","authentication","logon","credentials","access denied").any { it in r } -> {
+                        authFailed = true
+                        "登录失败，请核对用户名和密码"
+                    }
+                    "dns" in r -> "无法解析电脑地址"
+                    "timeout" in r -> "连接超时"
+                    "tls" in r || "certificate" in r -> "TLS 或服务器证书验证失败"
+                    "connection failed" in r -> "无法连接，主机可能拒绝连接或端口不可达"
+                    "transport" in r -> "网络连接中断"
+                    r.isBlank() || "success" in r -> "远程会话已结束"
+                    else -> reason
+                }
+                fail(message)
+            }
+        }
+    }
+    private fun fail(message: String) {
+        val needLogin = authFailed || password.isEmpty()
+        dispose()
+        error = message
+        if (needLogin) password = ""
+        phase = if (authFailed) Phase.Login else Phase.Failed
+    }
+    fun retry() { phase = if (password.isEmpty()) Phase.Login else Phase.Ready }
+    private fun dispose() {
+        clipboard.removePrimaryClipChangedListener(listener)
+        lastClip = null
+        if (handle != 0L) {
+            Rdp.active = null
+            val old = handle
+            handle = 0
+            scope.launch(Dispatchers.IO) { Rdp.freerdp_free(old) }
+        }
+        frame = null
+        shape = null
+        hidden = false
+        ctrl = false
+        alt = false
+        drag = false
+    }
+    private fun finish() {
+        dispose()
+        password = ""
+        device = null
+        phase = Phase.Loading
+    }
+    fun close() {
+        if (phase == Phase.Closing) return
+        release()
+        val starting = phase == Phase.Connecting
+        phase = Phase.Closing
+        confirm(false)
+        if (handle != 0L) Rdp.freerdp_disconnect(handle)
+        else if (!starting) finish()
+    }
+    fun foreground(value: Boolean) {
+        foreground = value
+        if (!value) release()
+        if (handle != 0L) Rdp.freerdp_set_foreground(handle,value)
+    }
+    fun sendClipboard() {
+        if (!foreground || !sharing || phase != Phase.Online) return
+        val text = clipboard.primaryClip?.getItemAt(0)?.text?.toString() ?: return
+        if (text != lastClip && Rdp.freerdp_send_clipboard_data(handle,text)) lastClip = text
+    }
+    fun receive(text: String?) {
+        main.post {
+            if (sharing && foreground && phase == Phase.Online && text != null && text != lastClip) {
+                lastClip = text
+                clipboard.setPrimaryClip(ClipData.newPlainText("PalmDesk",text))
+            }
+        }
+    }
+    fun mouse(flags: Int) {
+        if (phase == Phase.Online) Rdp.freerdp_send_cursor_event(handle,cursor.x.toInt(),cursor.y.toInt(),flags)
+    }
+    fun move(to: Offset) {
+        val b = frame ?: return
+        cursor = Offset(to.x.coerceIn(0f,b.width-1f),to.y.coerceIn(0f,b.height-1f))
+        mouse(0x800)
+    }
+    fun click(right: Boolean = false) {
+        if (drag) return
+        val button = if (right) 0x2000 else 0x1000
+        mouse(button or 0x8000)
+        mouse(button)
+    }
+    fun toggleDrag() { drag = !drag; mouse(if (drag) 0x9000 else 0x1000) }
+    fun key(vk: Int, down: Boolean) {
+        if (phase == Phase.Online) Rdp.freerdp_send_key_event(handle,vk,down)
+    }
+    fun tap(vk: Int) { key(vk,true); key(vk,false) }
+    fun shortcut(vk: Int) {
+        if (vk == 86) sendClipboard()
+        if (!ctrl) key(0xA2,true)
+        tap(vk)
+        if (!ctrl) key(0xA2,false)
+    }
+    fun type(text: CharSequence) {
+        if (phase != Phase.Online) return
+        for (c in text) when {
+            c == '\n' || c == '\r' -> tap(13)
+            c == '\t' -> tap(9)
+            (ctrl || alt) && c.isLetterOrDigit() && c.code < 128 -> tap(c.uppercaseChar().code)
+            else -> {
+                Rdp.freerdp_send_unicodekey_event(handle,c.code,true)
+                Rdp.freerdp_send_unicodekey_event(handle,c.code,false)
+            }
+        }
+    }
+    fun release() {
+        if (drag) toggleDrag()
+        if (ctrl) key(0xA2,false)
+        if (alt) key(0xA4,false)
+        ctrl = false
+        alt = false
+    }
+}

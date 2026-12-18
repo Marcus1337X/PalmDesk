@@ -1,5 +1,8 @@
 name: Android
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths-ignore: [debug/**, "*.md"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -7,6 +10,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :app:compileDebugKotlin
       - uses: actions/cache/restore@v4
         id: libs
         with:
@@ -23,3 +32,8 @@ jobs:
         with:
           name: JNI
           path: app/src/main/jniLibs
+      - run: ./gradlew :app:installPackage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PalmDesk
+          path: debug/PalmDesk.apk
