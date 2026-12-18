@@ -1,0 +1,25 @@
+name: Android
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        id: libs
+        with:
+          path: app/src/main/jniLibs
+          key: arm64-${{ hashFiles('native.sh') }}
+      - if: steps.libs.outputs.cache-hit != 'true'
+        run: bash native.sh
+      - uses: actions/cache/save@v4
+        if: steps.libs.outputs.cache-hit != 'true'
+        with:
+          path: app/src/main/jniLibs
+          key: arm64-${{ hashFiles('native.sh') }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JNI
+          path: app/src/main/jniLibs
