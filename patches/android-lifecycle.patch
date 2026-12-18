@@ -1,0 +1,57 @@
+--- a/client/Android/Studio/freeRDPCore/src/main/cpp/android_freerdp.c
++++ b/client/Android/Studio/freeRDPCore/src/main/cpp/android_freerdp.c
+@@ -808,7 +808,6 @@
+ 	jmethodID getAbsolutePathID;
+ 	jstring path;
+ 	const char* raw;
+-	char* envStr;
+ 	RDP_CLIENT_ENTRY_POINTS clientEntryPoints;
+ 	rdpContext* ctx;
+ #if defined(WITH_GPROF)
+@@ -867,20 +866,15 @@
+ 		return (jlong) nullptr;
+ 	}
+ 
+-	envStr = _strdup(raw);
++	/* setenv copies the value before the JNI string is released. */
++	const int result = setenv("HOME", raw, 1);
++	const int savedError = errno;
+ 	(*env)->ReleaseStringUTFChars(env, path, raw);
+-
+-	if (!envStr)
+-	{
+-		WLog_FATAL(TAG, "_strdup(%s) failed", raw);
+-		return (jlong) nullptr;
+-	}
+-
+-	if (setenv("HOME", _strdup(envStr), 1) != 0)
++	if (result != 0)
+ 	{
+ 		char ebuffer[256] = WINPR_C_ARRAY_INIT;
+-		WLog_FATAL(TAG, "Failed to set environment HOME=%s %s [%d]", envStr,
++		WLog_FATAL(TAG, "Failed to set environment HOME: %s [%d]",
+-		           winpr_strerror(errno, ebuffer, sizeof(ebuffer)), errno);
++		           winpr_strerror(savedError, ebuffer, sizeof(ebuffer)), savedError);
+ 		return (jlong) nullptr;
+ 	}
+ 
+@@ -899,7 +893,19 @@
+ 	freerdp* inst = (freerdp*)instance;
+ 
+ 	if (inst)
++	{
++		/* PalmDesk calls free on an IO worker after the terminal callback. */
++		androidContext* ctx = (androidContext*)inst->context;
++		if (ctx->thread)
++		{
++			if (WaitForSingleObject(ctx->thread, INFINITE) != WAIT_OBJECT_0)
++				WLog_WARN(TAG, "Failed to join Android connection thread");
++			if (!CloseHandle(ctx->thread))
++				WLog_WARN(TAG, "Failed to close Android connection thread");
++			ctx->thread = nullptr;
++		}
+ 		freerdp_client_context_free(inst->context);
++	}
+ 
+ #if defined(WITH_GPROF)
+ 	moncleanup();

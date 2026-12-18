@@ -6,6 +6,7 @@ import android.text.InputType
 import android.view.*
 import android.view.inputmethod.*
 import androidx.compose.ui.geometry.Offset
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 
 class DesktopView(context: Context, private val session: Session) : View(context) {
@@ -23,6 +24,24 @@ class DesktopView(context: Context, private val session: Session) : View(context
         setBackgroundColor(Color.BLACK)
         isClickable = true
     }
+    private val redrawPending = AtomicBoolean()
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        session.desktop = this
+        invalidate()
+    }
+    override fun onDetachedFromWindow() {
+        if (session.desktop === this) session.desktop = null
+        super.onDetachedFromWindow()
+    }
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) invalidate()
+    }
+    // FreeRDP may deliver several dirty rectangles before the next display frame.
+    fun requestRedraw() {
+        if (!redrawPending.getAndSet(true)) postInvalidateOnAnimation()
+    }
     fun refresh(percent: Int, hardware: Boolean, keyboard: Boolean) {
         val layer = if (hardware) LAYER_TYPE_NONE else LAYER_TYPE_SOFTWARE
         if (layerType != layer) setLayerType(layer,null)
@@ -31,6 +50,7 @@ class DesktopView(context: Context, private val session: Session) : View(context
         invalidate()
     }
     override fun onDraw(canvas: Canvas) {
+        redrawPending.set(false)
         val frame = session.frame ?: return
         val pos = session.cursor
         val scale = min(width.toFloat()/frame.width,maxOf(height,baseHeight).toFloat()/frame.height)*zoom/100f

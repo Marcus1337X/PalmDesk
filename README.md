@@ -12,6 +12,8 @@
 - 触控板滑动移鼠标，轻点左击，长按右击。滑动左侧窄条滚动，轻点窄条锁定或释放鼠标左键。
 - 底栏左侧循环缩放，长按回到 100%。中间切换触控板与快捷键，长按调节触控板大小。右侧打开手机输入法。
 - 返回键依次关闭输入法、面板和会话。断开连接不会注销 Windows 用户。
+- 已连接的会话因断网中断时，应用会等待默认网络恢复并回到前台，再尝试重连，最多 3 次。等待期间可取消。
+- 设置 → 常规 → 禁止截屏和后台预览默认开启。关闭后，系统可截取应用画面，并在最近任务中显示预览。
 - 共享剪贴板默认开启，会在前台会话中与所连接的电脑同步纯文本。可在设置中关闭。UDP 为 FreeRDP 实验性功能，默认关闭。
 
 ## 构建
@@ -23,6 +25,6 @@ bash native.sh
 ./gradlew :app:installPackage
 ```
 
-原生构建脚本会下载固定版本的 FreeRDP 和其依赖。首次构建后，修改 Kotlin 代码只需运行第二条命令。每次打包覆盖 `debug/PalmDesk.apk`，不会自动安装。APK 使用本机 Android 调试密钥签名，独立 CI 构建的签名可能不同。
+原生构建脚本会下载固定版本的 FreeRDP 和其依赖，并应用 `patches/` 下的重连和资源释放补丁。原生脚本或补丁变更后需要重新运行第一条命令。仅修改 Kotlin 代码时只需运行第二条命令。每次打包覆盖 `debug/PalmDesk.apk`，不会自动安装。APK 使用本机 Android 调试密钥签名，独立 CI 构建的签名可能不同。
 
 设备信息保存在 Room 中，凭据使用 Android Keystore 保护的 AES-GCM 密钥加密，应用偏好使用 DataStore。协议层复用 [FreeRDP Android JNI](https://github.com/FreeRDP/FreeRDP/tree/3.34.2/client/Android)，许可证见 [licenses](app/src/main/assets/licenses)。

@@ -6,6 +6,11 @@ if [[ ! -d native/fr ]]; then
   git clone --branch 3.34.2 --depth 1 https://github.com/FreeRDP/FreeRDP.git native/fr
 fi
 test "$(git -C native/fr rev-parse HEAD)" = f7bb5b712d625c4213db35ec2b3d2688cf971ff7
+for patch in "$PWD"/patches/*.patch; do
+  if ! git -C native/fr apply --reverse --check "$patch" 2>/dev/null; then
+    git -C native/fr apply "$patch"
+  fi
+done
 sed -i 's/make -j SHLIB/make -j4 SHLIB/g' native/fr/client/Android/cmake/ExternalOpenSSL.cmake
 opts=native/fr/client/Android/cmake/ExternalFreeRDP.cmake
 if ! grep -q WITH_RDPEUDP "$opts"; then

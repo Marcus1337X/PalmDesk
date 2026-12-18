@@ -93,6 +93,8 @@ fun Settings(m: DeskModel,p: Preferences) {
             toggle(Udp,"UDP 传输")
             divider()
             toggle(Haptic,"触感反馈")
+            divider()
+            toggle(ScreenPrivacy,"禁止截屏和后台预览")
         }
         Group(Glyph.DesktopWindows,"显示") {
             choice(Rotation,"屏幕方向","锁定纵向","锁定横向","跟随设备")

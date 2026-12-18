@@ -71,8 +71,6 @@ fun Remote(model: DeskModel,p: Preferences) {
         Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { bounds = it }) {
             if (online) {
                 AndroidView(factory = { desktop },modifier = Modifier.fillMaxSize(),update = {
-                    // Reads register the drawing dependencies without rebuilding the controls.
-                    s.revision; s.cursor; s.shape; s.hidden; s.frame
                     it.refresh(zoom,p.on(Option.Hardware),keyboard)
                 })
                 if (!keyboard) {
@@ -105,7 +103,7 @@ fun Remote(model: DeskModel,p: Preferences) {
                 } else {
                     if (s.phase != Phase.Login) CircularProgressIndicator(Modifier.size(26.dp),strokeWidth = 3.dp)
                     Text(when(s.phase) {
-                        Phase.Retry -> "正在重新连接"
+                        Phase.Retry -> if (s.waitingForNetwork) "等待网络恢复" else "正在重新连接"
                         Phase.Login -> "等待登录"
                         Phase.Closing -> "正在断开"
                         else -> "正在连接"
@@ -242,10 +240,15 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                             if (!e.pressed) {
                                 if (!moved) { s.toggleDrag(); pulse() }
                                 else if (dt < 80) fling = scope.launch {
+                                    var previous = e.uptimeMillis
                                     while (abs(velocity) > .06f*density) {
-                                        delay(16)
-                                        scroll(velocity*16)
-                                        velocity *= .88f
+                                        val now = withFrameMillis { it }
+                                        if (now <= previous) continue
+                                        val decay = .88f.pow((now-previous)/16f)
+                                        // Integrate the same decay curve at any refresh rate.
+                                        scroll(velocity*16f*(1f-decay)/(1f-.88f))
+                                        velocity *= decay
+                                        previous = now
                                     }
                                 }
                                 break
@@ -253,7 +256,8 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                             if ((e.position-start.position).getDistance() > viewConfiguration.touchSlop) moved = true
                             if (moved) {
                                 scroll(dy)
-                                velocity = velocity*.6f+dy/dt*.4f
+                                val weight = 1f - .6f.pow(dt/16f)
+                                velocity += (dy/dt-velocity)*weight
                             }
                         }
                     }
@@ -269,6 +273,10 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                         start.consume()
                         padTrail.add(start.position, start = true)
                         fling?.cancel()
+                        val gain = p[Option.Speed]/10f
+                        val accelerate = p.on(Option.Acceleration)
+                        val threshold = density*2
+                        var speed = 0f
                         var moved = false
                         var held = false
                         val press = scope.launch {
@@ -281,19 +289,24 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                                 val e = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
                                 e.consume()
                                 padTrail.add(e.position)
+                                val delta = e.position - if (moved) e.previousPosition else start.position
+                                val distance = delta.getDistance()
+                                if (!held && distance > (if (moved) 0f else threshold)) {
+                                    val previousTime = if (moved) e.previousUptimeMillis else start.uptimeMillis
+                                    val dt = (e.uptimeMillis-previousTime).coerceAtLeast(1).toFloat()
+                                    // Smooth only the gain. Apply the full displacement immediately.
+                                    if (accelerate) {
+                                        val sample = (distance / density / dt).coerceAtMost((3.5f-.6f)/1.6f)
+                                        speed = if (!moved) sample else speed + (sample-speed)*dt/(dt+16f)
+                                    }
+                                    if (!moved) press.cancel()
+                                    moved = true
+                                    val accel = if (accelerate) .6f+speed*1.6f else 1f
+                                    s.move(s.cursor+delta*(gain*accel))
+                                }
                                 if (!e.pressed) {
                                     if (!held && !moved) s.click()
                                     break
-                                }
-                                val delta = e.position-e.previousPosition
-                                if (!moved && (e.position-start.position).getDistance() > density*2) {
-                                    moved = true
-                                    press.cancel()
-                                }
-                                if (moved && !held) {
-                                    val speed = delta.getDistance()/(e.uptimeMillis-e.previousUptimeMillis).coerceAtLeast(1)/density
-                                    val accel = if (p.on(Option.Acceleration)) (0.6f+speed*1.6f).coerceAtMost(3.5f) else 1f
-                                    s.move(s.cursor+delta*(p[Option.Speed]/10f*accel))
                                 }
                             }
                         } finally { press.cancel() }

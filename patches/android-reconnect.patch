@@ -1,0 +1,35 @@
+--- a/client/Android/Studio/freeRDPCore/src/main/cpp/android_freerdp.c
++++ b/client/Android/Studio/freeRDPCore/src/main/cpp/android_freerdp.c
+@@ -626,12 +626,12 @@
+ 	if (delay > ANDROID_RECONNECT_MAX_DELAY_MS)
+ 		delay = ANDROID_RECONNECT_MAX_DELAY_MS;
+ 
++	freerdp_callback("OnReconnecting", "(J)V", (jlong)instance);
+ 	if (WaitForSingleObject(afc->foregroundEvent, INFINITE) != WAIT_OBJECT_0)
+ 		return -1;
+ 	if (freerdp_get_last_error(instance->context) == FREERDP_ERROR_CONNECT_CANCELLED)
+ 		return -1;
+ 
+-	freerdp_callback("OnReconnecting", "(J)V", (jlong)instance);
+ 	return delay;
+ }
+ 
+@@ -681,6 +681,8 @@
+ 				status = GetLastError();
+ 				break;
+ 			}
++			/* A resumed connection reuses the GDI context and skips android_post_connect. */
++			freerdp_callback("OnConnectionSuccess", "(J)V", (jlong)instance);
+ 		}
+ 
+ 		if (freerdp_shall_disconnect_context(instance->context))
+@@ -688,6 +690,9 @@
+ 
+ 		if (android_check_handle(instance) != TRUE)
+ 		{
++			/* A failed input write signals rereadEvent; let the transport handle reconnect. */
++			if (freerdp_get_last_error(context) == FREERDP_ERROR_CONNECT_TRANSPORT_FAILED)
++				continue;
+ 			WLog_ERR(TAG, "Failed to check android file descriptor");
+ 			status = GetLastError();
+ 			break;

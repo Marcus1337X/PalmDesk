@@ -20,14 +20,14 @@ jobs:
         id: libs
         with:
           path: app/src/main/jniLibs
-          key: arm64-${{ hashFiles('native.sh') }}
+          key: arm64-${{ hashFiles('native.sh', 'patches/*.patch') }}
       - if: steps.libs.outputs.cache-hit != 'true'
         run: bash native.sh
       - uses: actions/cache/save@v4
         if: steps.libs.outputs.cache-hit != 'true'
         with:
           path: app/src/main/jniLibs
-          key: arm64-${{ hashFiles('native.sh') }}
+          key: arm64-${{ hashFiles('native.sh', 'patches/*.patch') }}
       - uses: actions/upload-artifact@v4
         with:
           name: JNI

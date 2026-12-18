@@ -3,6 +3,8 @@ package io.palmdesk
 import android.app.Application
 import android.content.*
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.*
@@ -25,11 +27,15 @@ class Session(private val app: Application) {
     var error by mutableStateOf("")
     var inputWarning by mutableStateOf(false)
     var trust by mutableStateOf<Trust?>(null)
-    var frame by mutableStateOf<Bitmap?>(null)
-    var revision by mutableIntStateOf(0)
-    var cursor by mutableStateOf(Offset.Zero)
-    var shape by mutableStateOf<Pointer?>(null)
-    var hidden by mutableStateOf(false)
+    @Volatile var desktop: DesktopView? = null
+    @Volatile var frame: Bitmap? = null
+        private set
+    @Volatile var cursor = Offset.Zero
+        private set
+    @Volatile var shape: Pointer? = null
+        private set
+    @Volatile var hidden = false
+        private set
     var drag by mutableStateOf(false)
     var ctrl by mutableStateOf(false)
     var alt by mutableStateOf(false)
@@ -38,6 +44,21 @@ class Session(private val app: Application) {
     private var username = ""
     private var password = ""
     private var foreground = true
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+    private var defaultNetwork by mutableStateOf<Network?>(null)
+    val waitingForNetwork get() = phase == Phase.Retry && defaultNetwork == null
+    private val networks = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            defaultNetwork = network
+            updateReconnectGate()
+        }
+
+        override fun onLost(network: Network) {
+            if (network != defaultNetwork) return
+            defaultNetwork = null
+            updateReconnectGate()
+        }
+    }
     private var sharing = false
     private val clipboard by lazy { app.getSystemService(ClipboardManager::class.java) }
     private val deadline = Runnable {
@@ -109,12 +130,17 @@ class Session(private val app: Application) {
                     0L
                 } else i
             }
-            handle = instance
-            if (phase == Phase.Closing) finish()
-            else if (instance == 0L) fail("无法初始化 RDP，请检查连接参数")
-            else {
+            if (phase == Phase.Closing) {
+                if (instance != 0L) withContext(Dispatchers.IO) { Rdp.freerdp_free(instance) }
+                finish()
+            } else if (instance == 0L) {
+                fail("无法初始化 RDP，请检查连接参数")
+            } else {
+                handle = instance
                 Rdp.active = this@Session
-                Rdp.freerdp_set_foreground(instance, foreground)
+                connectivity.registerDefaultNetworkCallback(networks, main)
+                defaultNetwork = connectivity.activeNetwork
+                updateReconnectGate()
                 if (!Rdp.freerdp_connect(instance)) fail("无法启动连接线程")
                 else main.postDelayed(deadline, 15000)
             }
@@ -141,20 +167,26 @@ class Session(private val app: Application) {
     fun resize(w: Int, h: Int) {
         frame = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
         cursor = Offset(w/2f,h/2f)
+        desktop?.requestRedraw()
     }
     fun paint(i: Long, x: Int, y: Int, w: Int, h: Int) {
         val b = frame ?: return
-        if (Rdp.freerdp_update_graphics(i,b,x,y,w,h)) revision++
+        if (Rdp.freerdp_update_graphics(i,b,x,y,w,h)) desktop?.requestRedraw()
     }
     fun pointer(pixels: IntArray?, w: Int, h: Int, x: Int, y: Int) {
         if (pixels == null || w <= 0 || h <= 0) return
         shape = Pointer(Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888),x,y)
         hidden = false
+        desktop?.requestRedraw()
     }
-    fun hidePointer(hide: Boolean) { hidden = hide; shape = null }
+    fun hidePointer(hide: Boolean) {
+        hidden = hide
+        shape = null
+        desktop?.requestRedraw()
+    }
     fun connected() {
         main.post {
-            if (phase != Phase.Closing) {
+            if (phase == Phase.Connecting || phase == Phase.Retry) {
                 main.removeCallbacks(deadline)
                 phase = Phase.Online
                 password = ""
@@ -212,6 +244,8 @@ class Session(private val app: Application) {
         if (sharing) clipboard.removePrimaryClipChangedListener(listener)
         lastClip = null
         if (handle != 0L) {
+            connectivity.unregisterNetworkCallback(networks)
+            defaultNetwork = null
             Rdp.active = null
             val old = handle
             handle = 0
@@ -244,7 +278,13 @@ class Session(private val app: Application) {
     fun foreground(value: Boolean) {
         foreground = value
         if (!value) release()
-        if (handle != 0L) Rdp.freerdp_set_foreground(handle,value)
+        updateReconnectGate()
+    }
+    private fun updateReconnectGate() {
+        // FreeRDP waits here before counting an attempt. Disconnect wakes the same event.
+        if (handle != 0L && phase != Phase.Closing) {
+            Rdp.freerdp_set_foreground(handle, foreground && defaultNetwork != null)
+        }
     }
     fun sendClipboard() {
         if (!foreground || !sharing || phase != Phase.Online) return
@@ -264,8 +304,14 @@ class Session(private val app: Application) {
     }
     fun move(to: Offset) {
         val b = frame ?: return
-        cursor = Offset(to.x.coerceIn(0f,b.width-1f),to.y.coerceIn(0f,b.height-1f))
-        mouse(0x800)
+        val previous = cursor
+        val next = Offset(to.x.coerceIn(0f,b.width-1f),to.y.coerceIn(0f,b.height-1f))
+        if (next == previous) return
+        cursor = next
+        desktop?.invalidate()
+        if (next.x.toInt() != previous.x.toInt() || next.y.toInt() != previous.y.toInt()) {
+            mouse(0x800)
+        }
     }
     fun click(right: Boolean = false) {
         if (drag) return

@@ -3,6 +3,7 @@ package io.palmdesk
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -11,6 +12,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -39,6 +41,12 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             val p by model.prefs.collectAsStateWithLifecycle()
+            val protect = p.on(Option.ScreenPrivacy)
+            LaunchedEffect(protect) {
+                if (protect) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!protect)
+            }
             val dark = when(p[Option.Theme]) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
             val online = model.session.phase == Phase.Online
             LaunchedEffect(p[Option.Rotation]) {
@@ -82,7 +90,17 @@ private fun Home(model: DeskModel, p: Preferences) {
     val close = { sheet = "" }
     val add = { selected = Device(); sheet = "添加设备" }
     BackHandler(settings) { settings = false }
-    Column(Modifier.fillMaxSize().safeDrawingPadding(),
+    val dismissOnBlankTap = if (settings) {
+        val focus = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        Modifier.pointerInput(focus, keyboard) {
+            detectTapGestures(onTap = {
+                focus.clearFocus()
+                keyboard?.hide()
+            })
+        }
+    } else Modifier
+    Column(Modifier.fillMaxSize().safeDrawingPadding().then(dismissOnBlankTap),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.weight(1f).widthIn(max = 580.dp).fillMaxWidth()) {
             Text(if (settings) "设置" else "设备", fontSize = 30.sp,fontWeight = FontWeight.SemiBold,
