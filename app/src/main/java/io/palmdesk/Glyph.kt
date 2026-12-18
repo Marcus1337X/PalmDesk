@@ -25,7 +25,8 @@ object Glyph {
     val VolumeUp @Composable get() = ImageVector.vectorResource(R.drawable.ic_speaker_2)
     val ZoomIn @Composable get() = ImageVector.vectorResource(R.drawable.ic_zoom_in)
     val SettingsFilled @Composable get() = ImageVector.vectorResource(R.drawable.ic_settings_filled)
-    val DesktopFilled @Composable get() = ImageVector.vectorResource(R.drawable.ic_desktop_filled)
+    val Devices @Composable get() = ImageVector.vectorResource(R.drawable.ic_devices_regular)
+    val DevicesFilled @Composable get() = ImageVector.vectorResource(R.drawable.ic_devices_filled)
     val LockFilled @Composable get() = ImageVector.vectorResource(R.drawable.ic_lock_closed_filled)
     val KeyboardFilled @Composable get() = ImageVector.vectorResource(R.drawable.ic_keyboard_filled)
 }

@@ -8,7 +8,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
@@ -89,10 +90,8 @@ private fun Home(model: DeskModel, p: Preferences) {
             when {
                 settings -> Settings(model,p)
                 devices.isEmpty() -> Column(Modifier.fillMaxSize(),Arrangement.Center,Alignment.CenterHorizontally) {
-                    Box(Modifier.size(132.dp,90.dp).shadow(3.dp,panelShape).clip(panelShape)) {
-                        Bloom()
-                        Icon(Glyph.DesktopWindows,null,Modifier.size(54.dp).align(Alignment.Center),Color.White)
-                    }
+                    Image(painterResource(R.drawable.devices_empty), null,
+                        Modifier.size(180.dp,134.dp))
                     Spacer(Modifier.height(24.dp))
                     Box(Modifier.width(168.dp)) { Primary("添加设备",add) }
                 }
@@ -105,9 +104,10 @@ private fun Home(model: DeskModel, p: Preferences) {
                             Box(Modifier.clip(panelShape).combinedClickable(
                                 onLongClick = { selected = d; sheet = "操作" },
                                 onClick = { model.login(d) })) {
-                                Bloom()
                                 Column {
-                                    Spacer(Modifier.fillMaxWidth().aspectRatio(1.96f))
+                                    Image(painterResource(R.drawable.lake), null,
+                                        Modifier.fillMaxWidth().aspectRatio(720f / 368f),
+                                        contentScale = ContentScale.Crop)
                                     Row(Modifier.fillMaxWidth().background(palette.surface.copy(.91f))
                                         .padding(start = 16.dp,end = 8.dp,top = 12.dp,bottom = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
@@ -131,7 +131,7 @@ private fun Home(model: DeskModel, p: Preferences) {
         HorizontalDivider(color = palette.outlineVariant)
         Row(Modifier.fillMaxWidth().background(palette.surface.copy(.84f)).height(60.dp)) {
             val icons = listOf(if (settings) Glyph.SettingsFilled else Glyph.Settings,
-                if (settings) Glyph.DesktopWindows else Glyph.DesktopFilled, Glyph.Add)
+                if (settings) Glyph.Devices else Glyph.DevicesFilled, Glyph.Add)
             icons.forEachIndexed { i, icon ->
                 val active = i == if (settings) 0 else 1
                 val mark by animateDpAsState(if (active) 20.dp else 0.dp,tween(160),label = "page")
@@ -172,26 +172,4 @@ private fun Home(model: DeskModel, p: Preferences) {
 @Composable
 fun Detail(text: String) {
     Text(text,color = palette.onSurfaceVariant,fontSize = 13.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
-}
-
-@Composable
-private fun BoxScope.Bloom() {
-    Canvas(Modifier.matchParentSize()) {
-        val w = size.width
-        val h = size.height
-        drawRect(Brush.linearGradient(listOf(Color(0xffb9eaff),Color(0xff489aff),Color(0xff002baf))))
-        repeat(8) { i ->
-            val t = i / 8f
-            val ribbon = Path().apply {
-                moveTo(-w*.12f,h*(.64f+t*.38f))
-                cubicTo(w*(.23f+t*.38f),h*(.02f+t),w*(.24f+t*.23f),h*(-.38f+t),w*1.1f,h*(-.1f+t*.72f))
-                lineTo(w*1.1f,h*1.3f)
-                lineTo(-w*.12f,h*1.3f)
-                close()
-            }
-            drawPath(ribbon,Brush.linearGradient(listOf(Color(0xff001993),Color(0xff0879ff),
-                Color(0xff7becff),Color(0xff148aff),Color(0xff0334c7),Color(0xff000f66)),
-                Offset(w*.1f,h*(.28f+t*.6f)),Offset(w*.95f,h*(.9f-t*.55f))))
-        }
-    }
 }
