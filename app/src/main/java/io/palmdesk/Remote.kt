@@ -222,24 +222,40 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                         fling?.cancel()
                         var moved = false
                         var velocity = 0f
+                        val slop = viewConfiguration.touchSlop
+                        val step = 30f*density
                         var carry = 0f
                         fun scroll(delta: Float) {
-                            carry += delta*4/density
-                            val amount = carry.toInt().coerceIn(-255,255)
-                            if (amount != 0) {
-                                s.mouse(0x200 or (amount and 0x1ff))
-                                carry -= amount
+                            carry += delta
+                            while (abs(carry) >= step) {
+                                s.wheel(carry > 0)
+                                carry -= step*sign(carry)
                             }
                         }
                         while (true) {
                             val e = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
-                            val dy = e.position.y-e.previousPosition.y
-                            val dt = (e.uptimeMillis-e.previousUptimeMillis).coerceAtLeast(1)
                             e.consume()
                             wheelTrail.add(e.position)
+                            val total = e.position.y-start.position.y
+                            val dy = e.position.y-e.previousPosition.y
+                            val dt = (e.uptimeMillis-e.previousUptimeMillis).coerceAtLeast(1)
+                            if (!moved && abs(total) > slop) {
+                                moved = true
+                                // A short intentional swipe must produce at least one full notch.
+                                s.wheel(total > 0)
+                                scroll(total-sign(total)*slop)
+                            } else if (moved) scroll(dy)
+                            if (moved && dy != 0f) {
+                                val weight = 1f - .6f.pow(dt/16f)
+                                velocity += (dy/dt-velocity)*weight
+                            }
                             if (!e.pressed) {
-                                if (!moved) { s.toggleDrag(); pulse() }
-                                else if (dt < 80) fling = scope.launch {
+                                if (!moved) {
+                                    if ((e.position-start.position).getDistance() <= slop) {
+                                        s.toggleDrag()
+                                        pulse()
+                                    }
+                                } else if (dt < 80) fling = scope.launch {
                                     var previous = e.uptimeMillis
                                     while (abs(velocity) > .06f*density) {
                                         val now = withFrameMillis { it }
@@ -252,12 +268,6 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                                     }
                                 }
                                 break
-                            }
-                            if ((e.position-start.position).getDistance() > viewConfiguration.touchSlop) moved = true
-                            if (moved) {
-                                scroll(dy)
-                                val weight = 1f - .6f.pow(dt/16f)
-                                velocity += (dy/dt-velocity)*weight
                             }
                         }
                     }
@@ -275,11 +285,12 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                         fling?.cancel()
                         val gain = p[Option.Speed]/10f
                         val accelerate = p.on(Option.Acceleration)
-                        val threshold = density*2
+                        val dragging = s.drag
+                        val threshold = if (dragging) 0f else density*2
                         var speed = 0f
                         var moved = false
                         var held = false
-                        val press = scope.launch {
+                        val press = if (dragging) null else scope.launch {
                             delay(viewConfiguration.longPressTimeoutMillis)
                             held = true
                             s.click(true)
@@ -299,17 +310,17 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                                         val sample = (distance / density / dt).coerceAtMost((3.5f-.6f)/1.6f)
                                         speed = if (!moved) sample else speed + (sample-speed)*dt/(dt+16f)
                                     }
-                                    if (!moved) press.cancel()
+                                    if (!moved) press?.cancel()
                                     moved = true
                                     val accel = if (accelerate) .6f+speed*1.6f else 1f
                                     s.move(s.cursor+delta*(gain*accel))
                                 }
                                 if (!e.pressed) {
-                                    if (!held && !moved) s.click()
+                                    if (!dragging && !held && !moved) s.click()
                                     break
                                 }
                             }
-                        } finally { press.cancel() }
+                        } finally { press?.cancel() }
                     }
                 })
         }

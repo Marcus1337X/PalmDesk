@@ -106,6 +106,7 @@ class Session(private val app: Application) {
             add("/bpp:32")
             add("/gdi:sw")
             add("/rfx")
+            add("+window-drag")
             add("/kbd:unicode")
             add("/log-level:ERROR")
             add("/timeout:20000")
@@ -299,8 +300,13 @@ class Session(private val app: Application) {
             }
         }
     }
-    fun mouse(flags: Int) {
-        if (phase == Phase.Online) Rdp.freerdp_send_cursor_event(handle,cursor.x.toInt(),cursor.y.toInt(),flags)
+    private fun mouse(flags: Int, at: Offset = cursor) =
+        phase == Phase.Online && Rdp.freerdp_send_cursor_event(handle,at.x.toInt(),at.y.toInt(),flags)
+
+    fun wheel(up: Boolean) {
+        // RDP wheel events use a signed nine-bit delta and zero coordinates.
+        val delta = if (up) 120 else -120
+        mouse(0x0200 or (delta and 0x01ff),Offset.Zero)
     }
     fun move(to: Offset) {
         val b = frame ?: return
@@ -319,7 +325,9 @@ class Session(private val app: Application) {
         mouse(button or 0x8000)
         mouse(button)
     }
-    fun toggleDrag() { drag = !drag; mouse(if (drag) 0x9000 else 0x1000) }
+    fun toggleDrag() {
+        if (mouse(if (drag) 0x1000 else 0x9000)) drag = !drag
+    }
     fun key(vk: Int, down: Boolean) {
         if (phase == Phase.Online) Rdp.freerdp_send_key_event(handle,vk,down)
     }
