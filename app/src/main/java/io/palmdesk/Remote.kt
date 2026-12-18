@@ -164,15 +164,17 @@ private fun RowScope.Tool(icon: ImageVector,label: String,value: String = "",act
 @Composable
 private fun Keys(s: Session,p: Preferences,pulse: () -> Unit,mod: Modifier) {
     val labels = listOf("Esc","Tab","Ctrl","Alt","全选","复制","粘贴","删除")
-    Column(mod.widthIn(max = 520.dp).clip(RoundedCornerShape(topStart = 10.dp,topEnd = 10.dp)).background(palette.surface.copy(p[Option.Opacity]/100f))) {
+    val gap = Arrangement.spacedBy(1.5.dp)
+    val keyColor = palette.surface.copy(alpha = p[Option.Opacity] / 100f)
+    Column(mod.widthIn(max = 520.dp).clip(RoundedCornerShape(topStart = 10.dp,topEnd = 10.dp)),
+        verticalArrangement = gap) {
         repeat(2) { row ->
-            HorizontalDivider(color = palette.outlineVariant)
-            Row(Modifier.fillMaxWidth().height(52.dp)) {
+            Row(Modifier.fillMaxWidth().height(52.dp),horizontalArrangement = gap) {
                 repeat(4) { col ->
                     val index = row*4+col
                     val held = index == 2 && s.ctrl || index == 3 && s.alt
-                    if (col != 0) VerticalDivider(color = palette.outlineVariant)
-                    Box(Modifier.fillMaxHeight().weight(1f).background(if (held) palette.primary else Color.Transparent)
+                    Box(Modifier.fillMaxHeight().weight(1f).clip(RoundedCornerShape(3.dp))
+                        .background(if (held) palette.primary else keyColor)
                         .clickable {
                             pulse()
                             when(index) {
