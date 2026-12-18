@@ -288,6 +288,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                         val dragging = s.drag
                         val threshold = if (dragging) 0f else density*2
                         var speed = 0f
+                        var direction = Offset.Zero
                         var moved = false
                         var held = false
                         val press = if (dragging) null else scope.launch {
@@ -305,14 +306,20 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                                 if (!held && distance > (if (moved) 0f else threshold)) {
                                     val previousTime = if (moved) e.previousUptimeMillis else start.uptimeMillis
                                     val dt = (e.uptimeMillis-previousTime).coerceAtLeast(1).toFloat()
-                                    // Smooth only the gain. Apply the full displacement immediately.
+                                    // Drop momentum on a correction. Smooth acceleration but brake immediately.
                                     if (accelerate) {
-                                        val sample = (distance / density / dt).coerceAtMost((3.5f-.6f)/1.6f)
-                                        speed = if (!moved) sample else speed + (sample-speed)*dt/(dt+16f)
+                                        val sample = (distance / density / dt).coerceAtMost(1.8f)
+                                        val reversed = direction.x*delta.x + direction.y*delta.y < 0f
+                                        speed = when {
+                                            reversed -> 0f
+                                            !moved || dt >= 80f || sample < speed -> sample
+                                            else -> speed + (sample-speed)*dt/(dt+16f)
+                                        }
+                                        direction = delta
                                     }
                                     if (!moved) press?.cancel()
                                     moved = true
-                                    val accel = if (accelerate) .6f+speed*1.6f else 1f
+                                    val accel = if (accelerate) .26f+speed*1.8f else 1f
                                     s.move(s.cursor+delta*(gain*accel))
                                 }
                                 if (!e.pressed) {
