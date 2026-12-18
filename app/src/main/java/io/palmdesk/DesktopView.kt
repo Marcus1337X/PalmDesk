@@ -132,7 +132,7 @@ class DesktopView(context: Context, private val session: Session) : View(context
             override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
                 if (!editable.isNullOrEmpty()) return super.deleteSurroundingText(beforeLength,afterLength)
                 repeat(beforeLength) { session.tap(8) }
-                repeat(afterLength) { session.tap(46) }
+                repeat(afterLength) { session.deleteForward() }
                 return true
             }
             override fun deleteSurroundingTextInCodePoints(beforeLength: Int,afterLength: Int) =
@@ -142,7 +142,7 @@ class DesktopView(context: Context, private val session: Session) : View(context
                 if (event.action == KeyEvent.ACTION_DOWN) when (event.keyCode) {
                     KeyEvent.KEYCODE_DEL -> session.tap(8)
                     KeyEvent.KEYCODE_ENTER -> session.tap(13)
-                    KeyEvent.KEYCODE_FORWARD_DEL -> session.tap(46)
+                    KeyEvent.KEYCODE_FORWARD_DEL -> session.deleteForward()
                     else -> if (event.unicodeChar > 0) session.type(String(Character.toChars(event.unicodeChar)))
                 }
                 return true

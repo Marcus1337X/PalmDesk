@@ -324,6 +324,8 @@ class Session(private val app: Application) {
         if (phase == Phase.Online) Rdp.freerdp_send_key_event(handle,vk,down)
     }
     fun tap(vk: Int) { key(vk,true); key(vk,false) }
+    // WinPR maps VK_DELETE only with KBDEXT set (E0 53).
+    fun deleteForward() = tap(0x0100 or 0x2E)
     fun shortcut(vk: Int) {
         if (vk == 86) sendClipboard()
         if (!ctrl) key(0xA2,true)

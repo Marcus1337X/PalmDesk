@@ -15,7 +15,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :app:compileDebugKotlin
+      - run: ./gradlew :app:compileReleaseKotlin
       - uses: actions/cache/restore@v4
         id: libs
         with:
@@ -34,8 +34,8 @@ jobs:
           path: app/src/main/jniLibs
       - run: |
           "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-unneeded app/src/main/jniLibs/arm64-v8a/*.so
-      - run: ./gradlew :app:installPackage
+      - run: ./gradlew :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: PalmDesk
-          path: debug/PalmDesk.apk
+          name: PalmDesk-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk

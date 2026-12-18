@@ -183,7 +183,7 @@ private fun Keys(s: Session,p: Preferences,pulse: () -> Unit,mod: Modifier) {
                                 4 -> s.shortcut(65)
                                 5 -> s.shortcut(67)
                                 6 -> s.shortcut(86)
-                                7 -> s.tap(46)
+                                7 -> s.deleteForward()
                             }
                         },contentAlignment = Alignment.Center) {
                         if (held) Icon(Glyph.LockFilled,"已锁定",Modifier.align(Alignment.TopEnd)
