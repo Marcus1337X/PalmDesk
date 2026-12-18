@@ -63,10 +63,9 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = colors, shapes = Shapes(
                 small = RoundedCornerShape(5.dp), medium = RoundedCornerShape(9.dp),
                 large = RoundedCornerShape(13.dp), extraLarge = RoundedCornerShape(18.dp))) {
-                Box(Modifier.fillMaxSize().background(if (online) Color.Black else colors.background)
-                    .safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().background(if (online) Color.Black else colors.background)) {
                     if (model.session.device == null) Home(model,p)
-                    else Remote(model,p)
+                    else Box(Modifier.fillMaxSize().safeDrawingPadding()) { Remote(model,p) }
                 }
             }
         }
@@ -103,7 +102,7 @@ private fun Home(model: DeskModel, p: Preferences) {
     val add = { selected = Device(); sheet = "添加设备" }
     BackHandler(settings) { settings = false }
     Column(Modifier.fillMaxSize().background(Brush.linearGradient(
-        listOf(palette.primary.copy(.07f),Color.Transparent,palette.primary.copy(.035f)))),
+        listOf(palette.primary.copy(.07f),Color.Transparent,palette.primary.copy(.035f)))).safeDrawingPadding(),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.weight(1f).widthIn(max = 580.dp).fillMaxWidth()) {
             Text(if (settings) "设置" else "设备", fontSize = 30.sp,fontWeight = FontWeight.SemiBold,
