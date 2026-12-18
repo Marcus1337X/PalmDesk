@@ -5,8 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -43,7 +41,7 @@ fun Field(label: String, value: String, error: String? = null, number: Boolean =
     OutlinedTextField(value,change,Modifier.fillMaxWidth(),singleLine = true,
         label = { Text(label) },isError = error != null,
         supportingText = error?.let { { Text(it) } },
-        keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else KeyboardType.Ascii))
+        keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else KeyboardType.Text))
 }
 
 @Composable
@@ -55,9 +53,9 @@ fun Password(value: String, saved: Boolean, change: (String) -> Unit) {
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
             Row {
-                if (value.isNotEmpty() || saved) IconButton({ change("") }) { Icon(Icons.Outlined.Clear,"清除密码") }
+                if (value.isNotEmpty() || saved) IconButton({ change("") }) { Icon(Glyph.Clear,"清除密码") }
                 IconButton({ show = !show }) {
-                    Icon(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    Icon(if (show) Glyph.VisibilityOff else Glyph.Visibility,
                         if (show) "隐藏密码" else "显示密码")
                 }
             }

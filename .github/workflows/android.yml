@@ -32,6 +32,8 @@ jobs:
         with:
           name: JNI
           path: app/src/main/jniLibs
+      - run: |
+          "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-unneeded app/src/main/jniLibs/arm64-v8a/*.so
       - run: ./gradlew :app:installPackage
       - uses: actions/upload-artifact@v4
         with:

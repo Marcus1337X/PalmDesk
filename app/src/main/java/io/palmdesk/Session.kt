@@ -38,7 +38,13 @@ class Session(private val app: Application) {
     private var password = ""
     private var foreground = true
     private var sharing = false
-    private val clipboard = app.getSystemService(ClipboardManager::class.java)
+    private val clipboard by lazy { app.getSystemService(ClipboardManager::class.java) }
+    private val deadline = Runnable {
+        if (phase == Phase.Connecting && trust == null) {
+            error = "连接超时"
+            Rdp.freerdp_disconnect(handle)
+        }
+    }
     private var lastClip: String? = null
     private val listener = ClipboardManager.OnPrimaryClipChangedListener { sendClipboard() }
 
@@ -77,7 +83,9 @@ class Session(private val app: Application) {
             add("/size:${w}x$h")
             add("/bpp:32")
             add("/gdi:sw")
+            add("/rfx")
             add("/log-level:ERROR")
+            add("/timeout:20000")
             add("+auto-reconnect")
             add("/auto-reconnect-max-retries:3")
             if (custom) {
@@ -106,6 +114,7 @@ class Session(private val app: Application) {
                 Rdp.active = this@Session
                 Rdp.freerdp_set_foreground(instance, foreground)
                 if (!Rdp.freerdp_connect(instance)) fail("无法启动连接线程")
+                else main.postDelayed(deadline, 15000)
             }
         }
     }
@@ -114,13 +123,16 @@ class Session(private val app: Application) {
     fun verify(message: String): Int {
         val request = Trust(message)
         main.post {
-            if (phase == Phase.Closing) request.answer.complete(0)
+            main.removeCallbacks(deadline)
+            if (phase == Phase.Closing || error.isNotEmpty()) request.answer.complete(0)
             else trust = request
         }
         return request.answer.get()
     }
     fun confirm(allow: Boolean) {
+        if (trust == null) return
         if (!allow) error = "未信任服务器证书"
+        else if (phase == Phase.Connecting) main.postDelayed(deadline, 15000)
         trust?.answer?.complete(if (allow) 1 else 0)
         trust = null
     }
@@ -141,6 +153,7 @@ class Session(private val app: Application) {
     fun connected() {
         main.post {
             if (phase != Phase.Closing) {
+                main.removeCallbacks(deadline)
                 phase = Phase.Online
                 password = ""
                 if (sharing) {
@@ -193,7 +206,8 @@ class Session(private val app: Application) {
     }
     fun retry() { phase = if (password.isEmpty()) Phase.Login else Phase.Ready }
     private fun dispose() {
-        clipboard.removePrimaryClipChangedListener(listener)
+        main.removeCallbacks(deadline)
+        if (sharing) clipboard.removePrimaryClipChangedListener(listener)
         lastClip = null
         if (handle != 0L) {
             Rdp.active = null
@@ -218,6 +232,7 @@ class Session(private val app: Application) {
         if (phase == Phase.Closing) return
         release()
         val starting = phase == Phase.Connecting
+        main.removeCallbacks(deadline)
         phase = Phase.Closing
         confirm(false)
         if (handle != 0L) Rdp.freerdp_disconnect(handle)

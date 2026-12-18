@@ -5,8 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -51,11 +49,11 @@ fun Settings(m: DeskModel,p: Preferences) {
                 DropdownMenu(menu,{ menu = false }) {
                     entries.forEachIndexed { i,t ->
                         DropdownMenuItem(text = { Text(t) },onClick = { m.set(o,i); menu = false },
-                            trailingIcon = { if (i == p[o]) Icon(Icons.Outlined.Check,null,tint = palette.primary) })
+                            trailingIcon = { if (i == p[o]) Icon(Glyph.Check,null,tint = palette.primary) })
                     }
                 }
             }
-            Icon(Icons.Outlined.ExpandMore,null)
+            Icon(Glyph.ExpandMore,null)
         }
     }
     @Composable fun range(o: Option,label: String,min: Int,max: Int) {
@@ -81,13 +79,13 @@ fun Settings(m: DeskModel,p: Preferences) {
     }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Group(Icons.Outlined.Tune,"常规") {
+        Group(Glyph.Tune,"常规") {
             choice(Option.Theme,"主题","跟随系统","浅色","深色")
             toggle(Awake,"会话期间保持屏幕常亮")
             toggle(Udp,"UDP 传输")
             toggle(Haptic,"触感反馈")
         }
-        Group(Icons.Outlined.DesktopWindows,"显示") {
+        Group(Glyph.DesktopWindows,"显示") {
             choice(Rotation,"屏幕方向","锁定纵向","锁定横向","跟随设备")
             choice(Custom,"分辨率","匹配此设备","自定义")
             if (p.on(Custom)) {
@@ -97,13 +95,13 @@ fun Settings(m: DeskModel,p: Preferences) {
             }
             toggle(Hardware,"硬件加速")
         }
-        Group(Icons.Outlined.TouchApp,"触控板与虚拟按键") {
+        Group(Glyph.TouchApp,"触控板与虚拟按键") {
             range(Pad,"触控板宽度",30,70)
             range(Speed,"指针速度",5,20)
             toggle(Acceleration,"指针加速")
             range(Opacity,"虚拟按键透明度",30,100)
         }
-        Group(Icons.Outlined.VolumeUp,"设备与音频重定向") {
+        Group(Glyph.VolumeUp,"设备与音频重定向") {
             toggle(Option.Clipboard,"共享剪贴板")
             choice(Audio,"声音","不播放","在手机播放","在远程电脑播放")
             toggle(Mic,"麦克风重定向")

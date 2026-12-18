@@ -1,0 +1,14 @@
+FreeRDP 3.34.2 and WinPR — Apache License 2.0
+https://github.com/FreeRDP/FreeRDP/tree/3.34.2
+The FreeRDP Android JNI layer includes MPL 2.0 files.
+Source: https://github.com/FreeRDP/FreeRDP/tree/3.34.2/client/Android/Studio/freeRDPCore/src/main/cpp
+Copyright 2010–2012 Marc-Andre Moreau
+Copyright 2011–2016 Thincast Technologies GmbH, Martin Fleisz, Armin Novak and Bernhard Miklautz
+PalmDesk enables WITH_RDPEUDP and limits parallel OpenSSL builds in the upstream CMake configuration.
+
+OpenSSL 4.0.1 — Apache License 2.0
+Copyright 1998–2026 The OpenSSL Project Authors
+https://github.com/openssl/openssl/tree/openssl-4.0.1
+
+uriparser 1.0.2 — BSD 3-Clause, see uriparser.txt
+LLVM libc++ — Apache License 2.0 with LLVM Exceptions, see libcxx.txt

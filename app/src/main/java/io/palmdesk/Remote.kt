@@ -5,8 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -44,6 +42,10 @@ fun Remote(model: DeskModel,p: Preferences) {
     val online = s.phase == Phase.Online
     val hostView = LocalView.current
     val pulse = { if (p.on(Option.Haptic)) hostView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); Unit }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+        quit = false
+        adjust = false
+    }
     LaunchedEffect(bounds,s.phase) {
         if (s.phase == Phase.Ready && !keyboard) s.start(bounds,p)
     }
@@ -79,14 +81,14 @@ fun Remote(model: DeskModel,p: Preferences) {
                                     model.set(Option.Pad,width)
                                 })
                             IconButton({ model.set(Option.Pad,width); adjust = false; preview = null }) {
-                                Icon(Icons.Outlined.Check,"完成")
+                                Icon(Glyph.Check,"完成")
                             }
                         }
                     }
                 }
             } else Column(Modifier.align(Alignment.Center).padding(26.dp).verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(Icons.Outlined.DesktopWindows,null,Modifier.size(54.dp),palette.primary)
+                Icon(Glyph.DesktopWindows,null,Modifier.size(54.dp),palette.primary)
                 Text(d.title,fontSize = 22.sp,fontWeight = FontWeight.SemiBold)
                 if (s.phase == Phase.Failed) {
                     Text(s.error)
@@ -105,16 +107,16 @@ fun Remote(model: DeskModel,p: Preferences) {
         }
         Row(Modifier.fillMaxWidth().height(44.dp).background(palette.surface)) {
             if (online) {
-                Tool(Icons.Outlined.ZoomIn,"缩放","$zoom%",hold = { zoom = 100 }) {
+                Tool(Glyph.ZoomIn,"缩放","$zoom%",hold = { zoom = 100 }) {
                     val levels = listOf(100,115,130,150,175,200)
                     zoom = levels[(levels.indexOf(zoom)+1)%levels.size]
                 }
-                Tool(if (keys) Icons.Outlined.GridView else Icons.Outlined.TouchApp,"切换操作面板",
+                Tool(if (keys) Glyph.GridView else Glyph.TouchApp,"切换操作面板",
                     hold = { s.release(); keys = false; adjust = true; desktop.keyboard(false) }) {
                     s.release()
                     if (adjust) adjust = false else keys = !keys
                 }
-                Tool(Icons.Outlined.Keyboard,"手机输入法") { desktop.keyboard(!keyboard) }
+                Tool(Glyph.Keyboard,"手机输入法") { desktop.keyboard(!keyboard) }
             }
         }
     }
@@ -188,6 +190,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
     val scope = rememberCoroutineScope()
     var fling by remember { mutableStateOf<Job?>(null) }
     DisposableEffect(Unit) { onDispose { fling?.cancel() } }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { fling?.cancel() }
     BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp),contentAlignment = Alignment.BottomEnd) {
         val size = minOf((maxWidth+20.dp)*(width/100f),maxHeight,maxWidth-48.dp)
         val shape = RoundedCornerShape(13.dp)
@@ -235,7 +238,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                         }
                     }
                 },contentAlignment = Alignment.Center) {
-                Icon(if (s.drag) Icons.Outlined.Lock else Icons.Outlined.SwapVert,
+                Icon(if (s.drag) Glyph.Lock else Glyph.SwapVert,
                     if (s.drag) "释放拖拽" else "滚轮与拖拽锁",tint = if (s.drag) palette.onPrimary else palette.onSurface)
             }
             Box(Modifier.size(size).clip(shape).background(palette.surface.copy(.34f))

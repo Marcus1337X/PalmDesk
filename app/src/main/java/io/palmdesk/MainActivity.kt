@@ -5,8 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -115,7 +113,7 @@ private fun Home(model: DeskModel, p: Preferences) {
                 devices.isEmpty() -> Column(Modifier.fillMaxSize(),Arrangement.Center,Alignment.CenterHorizontally) {
                     Box(Modifier.size(132.dp,90.dp).clip(RoundedCornerShape(16.dp))) {
                         Bloom()
-                        Icon(Icons.Outlined.DesktopWindows,null,Modifier.size(54.dp).align(Alignment.Center),Color.White)
+                        Icon(Glyph.DesktopWindows,null,Modifier.size(54.dp).align(Alignment.Center),Color.White)
                     }
                     Spacer(Modifier.height(24.dp))
                     Box(Modifier.width(168.dp)) { Primary("添加电脑",add) }
@@ -141,7 +139,7 @@ private fun Home(model: DeskModel, p: Preferences) {
                                             Detail(d.user.ifEmpty { "连接时询问" })
                                         }
                                         IconButton({ selected = d; sheet = "修改地址" }) {
-                                            Icon(Icons.Outlined.Edit,"快速修改地址",Modifier.size(21.dp))
+                                            Icon(Glyph.Edit,"快速修改地址",Modifier.size(21.dp))
                                         }
                                     }
                                 }
@@ -153,7 +151,7 @@ private fun Home(model: DeskModel, p: Preferences) {
         }
         HorizontalDivider(color = palette.outlineVariant)
         Row(Modifier.background(palette.surface).height(62.dp)) {
-            listOf(Icons.Outlined.Settings,Icons.Outlined.DesktopWindows,Icons.Outlined.Add).forEachIndexed { i, icon ->
+            listOf(Glyph.Settings,Glyph.DesktopWindows,Glyph.Add).forEachIndexed { i, icon ->
                 val active = i == if (settings) 0 else 1
                 Box(Modifier.weight(1f).fillMaxHeight().clickable {
                     if (i == 2) add() else settings = i == 0
@@ -179,7 +177,7 @@ private fun Home(model: DeskModel, p: Preferences) {
                         close()
                     } else sheet = label
                 }.height(54.dp),verticalAlignment = Alignment.CenterVertically) {
-                    Icon(listOf(Icons.Outlined.Edit,Icons.Outlined.ContentCopy,Icons.Outlined.Delete)[i],null)
+                    Icon(listOf(Glyph.Edit,Glyph.ContentCopy,Glyph.Delete)[i],null)
                     Text(label,Modifier.padding(start = 16.dp))
                 }
             }
