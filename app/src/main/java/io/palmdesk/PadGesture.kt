@@ -7,28 +7,19 @@ import kotlinx.coroutines.launch
 
 internal const val DRAG_DELAY = 2000L
 private const val HOLD_SLOP_DP = 6f
-internal const val DOUBLE_TAP_WINDOW = 200L
 
 internal enum class PadAction { Left, Right, Drag, Release }
 
-// A first tap cannot send a left click until the second-tap window closes.
 internal class PadGesture(private val scope: CoroutineScope, private val send: (PadAction) -> Unit) {
-    private var pending: Job? = null
+    private var button: PadAction? = null
     private var hold: Job? = null
-    private var second = false
-    private var firstUp = 0L
     private var moving = false
     var dragging = false
         private set
 
-    fun down(time: Long) {
+    fun down(x: Float, width: Int) {
+        button = if (x < width/2f) PadAction.Left else PadAction.Right
         moving = false
-        second = pending != null && time-firstUp in 0L..DOUBLE_TAP_WINDOW
-        if (pending != null) {
-            pending?.cancel()
-            pending = null
-            if (!second) send(PadAction.Left)
-        }
         hold = scope.launch {
             delay(DRAG_DELAY)
             dragging = true
@@ -43,25 +34,15 @@ internal class PadGesture(private val scope: CoroutineScope, private val send: (
         if (distanceDp <= HOLD_SLOP_DP) return false
         moving = true
         hold?.cancel()
-        if (second) send(PadAction.Left)
         return true
     }
 
-    fun up(time: Long) {
+    fun up() {
+        val tap = button
+        button = null
         hold?.cancel()
-        when {
-            dragging -> release()
-            moving -> return
-            second -> send(PadAction.Right)
-            else -> {
-                firstUp = time
-                pending = scope.launch {
-                    delay(DOUBLE_TAP_WINDOW)
-                    pending = null
-                    send(PadAction.Left)
-                }
-            }
-        }
+        if (dragging) release()
+        else if (!moving && tap != null) send(tap)
     }
 
     private fun release() {
@@ -70,8 +51,7 @@ internal class PadGesture(private val scope: CoroutineScope, private val send: (
     }
 
     fun cancel() {
-        pending?.cancel()
-        pending = null
+        button = null
         hold?.cancel()
         if (dragging) release()
     }

@@ -10,43 +10,41 @@ class PadGestureTest {
     private val actions = mutableListOf<PadAction>()
     private fun TestScope.gesture() = PadGesture(this) { actions.add(it) }
 
-    @Test fun singleTapWaitsForDoubleTap() = runTest {
+    @Test fun tapUsesStartingHalfAndSendsImmediately() = runTest {
         val pad = gesture()
-        pad.down(0)
-        pad.up(60)
-        advanceTimeBy(199)
-        assertEquals(emptyList<PadAction>(),actions)
-        advanceTimeBy(1)
-        runCurrent()
+        pad.down(99f,200)
+        assertEquals(false,pad.move(4f))
+        pad.up()
         assertEquals(listOf(PadAction.Left),actions)
+        pad.down(100f,200)
+        pad.up()
+        assertEquals(listOf(PadAction.Left,PadAction.Right),actions)
     }
 
-    @Test fun doubleTapOnlySendsRightClick() = runTest {
+    @Test fun doubleTapLeftSendsTwoLeftClicks() = runTest {
         val pad = gesture()
-        pad.down(0)
-        pad.up(50)
-        advanceTimeBy(150)
-        pad.down(200)
-        advanceTimeBy(100)
-        pad.up(300)
-        advanceUntilIdle()
-        assertEquals(listOf(PadAction.Right),actions)
+        repeat(2) {
+            pad.down(30f,200)
+            pad.up()
+            advanceTimeBy(80)
+        }
+        assertEquals(listOf(PadAction.Left,PadAction.Left),actions)
     }
 
     @Test fun movementCancelsHoldAndClick() = runTest {
         val pad = gesture()
-        pad.down(0)
+        pad.down(105f,200)
         advanceTimeBy(300)
         assertEquals(true,pad.move(6.1f))
         advanceTimeBy(2000)
-        pad.up(2300)
+        pad.up()
         advanceUntilIdle()
         assertEquals(emptyList<PadAction>(),actions)
     }
 
     @Test fun longPressDragsUntilLift() = runTest {
         val pad = gesture()
-        pad.down(0)
+        pad.down(180f,200)
         advanceTimeBy(1999)
         assertEquals(emptyList<PadAction>(),actions)
         advanceTimeBy(1)
@@ -54,14 +52,14 @@ class PadGestureTest {
         assertEquals(listOf(PadAction.Drag),actions)
         assertEquals(true,pad.move(.25f))
         assertEquals(true,pad.move(1f))
-        pad.up(2400)
+        pad.up()
         advanceUntilIdle()
         assertEquals(listOf(PadAction.Drag,PadAction.Release),actions)
     }
 
     @Test fun slightWobbleDoesNotRestartHoldOrMovePointer() = runTest {
         val pad = gesture()
-        pad.down(0)
+        pad.down(20f,200)
         for (distance in listOf(2f,4f,1f,6f,3f,5.5f)) {
             advanceTimeBy(300)
             assertEquals(false,pad.move(distance))
@@ -70,20 +68,18 @@ class PadGestureTest {
         advanceTimeBy(200)
         runCurrent()
         assertEquals(listOf(PadAction.Drag),actions)
-        pad.up(2100)
+        pad.up()
         assertEquals(listOf(PadAction.Drag,PadAction.Release),actions)
     }
 
     @Test fun cancellationDropsClicksAndReleasesDragOnce() = runTest {
         val pad = gesture()
-        pad.down(0)
-        pad.up(40)
+        pad.down(20f,200)
         pad.cancel()
-        pad.down(100)
-        pad.cancel()
+        pad.up()
         advanceUntilIdle()
         assertEquals(emptyList<PadAction>(),actions)
-        pad.down(900)
+        pad.down(20f,200)
         advanceTimeBy(2050)
         pad.cancel()
         pad.cancel()

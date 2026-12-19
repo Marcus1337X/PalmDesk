@@ -323,9 +323,11 @@ class Session(private val app: Application) {
             mouse(0x800)
         }
     }
-    fun click(right: Boolean = false) {
+    enum class MouseButton(val flag: Int) { Left(0x1000), Right(0x2000), Middle(0x4000) }
+
+    fun click(key: MouseButton = MouseButton.Left) {
         if (drag) return
-        val button = if (right) 0x2000 else 0x1000
+        val button = key.flag
         mouse(button or 0x8000)
         mouse(button)
     }

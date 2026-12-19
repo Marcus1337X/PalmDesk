@@ -267,7 +267,7 @@ private const val HOLD_HINT_DELAY = 120L
 
 private enum class PadHint(val label: String) {
     Hold("长按"), Move("移动"), Left("左键"), Right("右键"),
-    Drag("拖拽"), Release("释放"), Up("上滚"), Down("下滚")
+    Drag("拖拽"), Release("释放"), Middle("中键")
 }
 
 @Composable
@@ -295,13 +295,13 @@ private fun PadStatus(hint: PadHint?,trail: MiniTrail) {
                 if (shown == PadHint.Drag) {
                     Icon(Glyph.LockFilled,null,Modifier.size(16.dp),Color(0xff60cdff))
                 }
-            } else if (shown == PadHint.Left || shown == PadHint.Right) {
+            } else if (shown != PadHint.Release) {
                 Canvas(Modifier.size(16.dp,21.dp)) {
                     val r = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx())
                     val line = 1.2.dp.toPx()
                     val left = shown == PadHint.Left
                     val x = if (left) 0f else center.x
-                    clipRect(
+                    if (shown != PadHint.Middle) clipRect(
                         left = x, right = x + center.x, bottom = size.height*.46f
                     ) { drawRoundRect(Color(0xff60cdff),cornerRadius = r) }
                     drawRoundRect(Color.White,cornerRadius = r,
@@ -309,11 +309,91 @@ private fun PadStatus(hint: PadHint?,trail: MiniTrail) {
                     val y = size.height*.46f
                     drawLine(Color.White,Offset(0f,y),Offset(size.width,y),line)
                     drawLine(Color.White,Offset(center.x,0f),Offset(center.x,y),line)
+                    if (shown == PadHint.Middle) drawCircle(Color(0xff60cdff),3.dp.toPx(),Offset(center.x,y/2))
                 }
             } else {
-                val icon = if (shown == PadHint.Release) Glyph.Check else Glyph.ExpandMore
-                Icon(icon,null,Modifier.size(16.dp).rotate(if (shown == PadHint.Up) 180f else 0f),Color.White)
+                Icon(Glyph.Check,null,Modifier.size(16.dp),Color.White)
             }
+        }
+    }
+}
+
+private class PadKey(private val scope: CoroutineScope) {
+    val depth = Animatable(0f)
+    private var animation: Job? = null
+
+    fun press(hold: Boolean = false) {
+        animation?.cancel()
+        animation = scope.launch {
+            depth.animateTo(1f,tween(32))
+            if (!hold) {
+                delay(32)
+                depth.animateTo(0f,tween(90))
+            }
+        }
+    }
+
+    fun release() {
+        animation?.cancel()
+        animation = scope.launch { depth.animateTo(0f,tween(105)) }
+    }
+}
+
+private fun Modifier.keyTravel(key: PadKey) = graphicsLayer {
+    translationY = 1.4.dp.toPx()*key.depth.value
+}.drawBehind {
+    drawRect(Color(0xffe4f6ff).copy(alpha = .6f*key.depth.value))
+}
+
+private fun Modifier.padRim(radius: Dp): Modifier {
+    val shape = RoundedCornerShape(radius)
+    val rim = Brush.linearGradient(listOf(Color(0xedffffff),Color(0x73ffffff),Color(0x54ffffff),Color(0xbdffffff)))
+    return border(.6.dp,Color(0x430d3054),shape).border(1.6.dp,rim,shape).clip(shape)
+}
+
+private fun Modifier.padDivider(at: Dp? = null) = drawWithContent {
+    drawContent()
+    val x = at?.toPx() ?: center.x
+    val top = Offset(x,0f)
+    val bottom = Offset(x,size.height)
+    drawLine(Color(0x5512375f),top,bottom,2.5.dp.toPx())
+    drawLine(Color(0xc9ffffff),top,bottom,1.5.dp.toPx())
+}
+
+@Composable
+private fun RowScope.PadHalf(key: PadKey) {
+    val dots = palette.onSurface.copy(.28f)
+    Spacer(Modifier.weight(1f).fillMaxHeight().keyTravel(key).drawWithCache {
+        val step = 15.dp.toPx()
+        val cols = (size.width/step).toInt()
+        val rows = (size.height/step).toInt()
+        val inset = Offset((size.width-(cols-1)*step)/2f,(size.height-(rows-1)*step)/2f)
+        val points = List(cols*rows) { i -> inset+Offset((i%cols)*step,(i/cols)*step) }
+        onDrawBehind { drawPoints(points,PointMode.Points,dots,1.6.dp.toPx(),StrokeCap.Round) }
+    })
+}
+
+@Composable
+private fun WheelFace(key: PadKey,flash: () -> Float) {
+    val ink = if (palette.onSurface.luminance() < .5f) Color(0xff294668) else Color.White
+    Canvas(Modifier.fillMaxSize().keyTravel(key).semantics { contentDescription = "滚轮，轻点中键" }) {
+        val unit = 1.dp.toPx()
+        val pulse = flash()
+        fun arrow(dir: Int) {
+            val light = (dir*pulse).coerceIn(0f,1f)
+            val color = lerp(ink,Color(0xff0067d5),light)
+            val y = center.y+dir*(center.y-24*unit+2*unit*light)
+            val tip = Offset(center.x,y+dir*3*unit)
+            for (side in listOf(-1,1)) {
+                drawLine(color,Offset(center.x+side*6*unit,y-dir*3*unit),tip,(1.8f+1.2f*light)*unit,StrokeCap.Round)
+            }
+        }
+        arrow(-1)
+        arrow(1)
+        for (i in -2..2) {
+            val mid = center+Offset(0f,i*6*unit)
+            val half = Offset(7*unit,0f)
+            drawLine(ink.copy(.64f),mid-half,mid+half,1.5f*unit,StrokeCap.Round)
         }
     }
 }
@@ -323,7 +403,11 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
     val trail = remember { MiniTrail() }
-    val dots = palette.onSurface.copy(.24f)
+    val left = remember { PadKey(scope) }
+    val right = remember { PadKey(scope) }
+    val wheel = remember { PadKey(scope) }
+    var activeKey by remember { mutableStateOf(left) }
+    val flash = remember { Animatable(0f) }
     var hint by remember { mutableStateOf<PadHint?>(null) }
     var hide by remember { mutableStateOf<Job?>(null) }
     var fling by remember { mutableStateOf<Job?>(null) }
@@ -336,10 +420,10 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
         PadGesture(scope) { action ->
             if (!s.foreground && action != PadAction.Release) return@PadGesture
             when (action) {
-                PadAction.Left -> { s.click(); hint = PadHint.Left }
-                PadAction.Right -> { s.click(true); hint = PadHint.Right }
-                PadAction.Drag -> { s.setDragging(true); hint = PadHint.Drag; feedback() }
-                PadAction.Release -> { s.setDragging(false); hint = PadHint.Release }
+                PadAction.Left -> { s.click(); left.press(); hint = PadHint.Left }
+                PadAction.Right -> { s.click(Session.MouseButton.Right); right.press(); hint = PadHint.Right }
+                PadAction.Drag -> { s.setDragging(true); activeKey.press(hold = true); hint = PadHint.Drag; feedback() }
+                PadAction.Release -> { s.setDragging(false); activeKey.release(); hint = PadHint.Release }
             }
             if (action != PadAction.Drag) hideSoon()
         }
@@ -353,17 +437,23 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
     DisposableEffect(gesture) { onDispose { gesture.cancel(); fling?.cancel(); hide?.cancel() } }
     BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp),contentAlignment = Alignment.BottomEnd) {
         val available = (maxWidth-wheelWidth-gap).coerceAtLeast(0.dp)
-        val size = minOf((maxWidth+20.dp)*(width/100f),maxHeight,available)
-        val padShape = if (gap == 0.dp) RoundedCornerShape(topEnd = 10.dp,bottomEnd = 10.dp) else panelShape
-        val wheelShape = if (gap == 0.dp) RoundedCornerShape(topStart = 10.dp,bottomStart = 10.dp) else panelShape
-        Row(horizontalArrangement = Arrangement.spacedBy(gap),verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.size(wheelWidth,size).clip(wheelShape)
+        val side = minOf((maxWidth+20.dp)*(width/100f),maxHeight,available)
+        val radius = (side*.095f).coerceIn(16.dp,25.dp)
+        val joined = gap == 0.dp
+        val frame = if (joined) Modifier.padRim(radius).padDivider(wheelWidth) else Modifier
+        val wheelFrame = if (joined) Modifier else Modifier.padRim(minOf(radius,wheelWidth*.45f))
+        val padFrame = if (joined) Modifier else Modifier.padRim(radius)
+        Row(frame,horizontalArrangement = Arrangement.spacedBy(gap),verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.size(wheelWidth,side).then(wheelFrame).clipToBounds()
                 .background(palette.surface.copy(.74f))
-                .pointerInput(Unit) {
+                .pointerInput(s) {
                     awaitEachGesture {
                         val start = awaitFirstDown()
                         start.consume()
+                        var canClick = fling?.isActive != true
                         fling?.cancel()
+                        hide?.cancel()
+                        hint = null
                         var moved = false
                         var velocity = 0f
                         val slop = viewConfiguration.touchSlop
@@ -371,8 +461,10 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                         var carry = 0f
                         fun notch(up: Boolean) {
                             s.wheel(up)
-                            hint = if (up) PadHint.Up else PadHint.Down
-                            hideSoon()
+                            scope.launch {
+                                flash.snapTo(if (up) -1f else 1f)
+                                flash.animateTo(0f,tween(100,delayMillis = 45))
+                            }
                         }
                         fun scroll(delta: Float) {
                             carry += delta
@@ -383,7 +475,9 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                         }
                         while (true) {
                             val e = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
+                            if (e.isConsumed || !s.foreground) break
                             e.consume()
+                            if ((e.position-start.position).getDistance() > slop) canClick = false
                             val total = e.position.y-start.position.y
                             val dy = e.position.y-e.previousPosition.y
                             val dt = (e.uptimeMillis-e.previousUptimeMillis).coerceAtLeast(1)
@@ -398,6 +492,12 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                                 velocity += (dy/dt-velocity)*weight
                             }
                             if (!e.pressed) {
+                                if (canClick && !moved) {
+                                    s.click(Session.MouseButton.Middle)
+                                    wheel.press()
+                                    hint = PadHint.Middle
+                                    hideSoon()
+                                }
                                 if (moved && dt < 80) fling = scope.launch {
                                     var previous = e.uptimeMillis
                                     while (abs(velocity) > .06f*density) {
@@ -415,19 +515,11 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                         }
                     }
                 },contentAlignment = Alignment.Center) {
-                Icon(Glyph.SwapVert,"滚轮",Modifier.size(20.dp),tint = palette.onSurface)
+                WheelFace(wheel) { flash.value }
             }
-            Box(Modifier.size(size).clip(padShape).background(palette.surface.copy(.34f))
-                .drawWithCache {
-                    val step = 15.dp.toPx()
-                    val count = (this.size.minDimension / step).toInt()
-                    val inset = (this.size.width - (count-1)*step)/2f
-                    val points = List(count*count) { i ->
-                        Offset(inset+(i%count)*step,inset+(i/count)*step)
-                    }
-                    onDrawBehind { drawPoints(points,PointMode.Points,dots,1.6.dp.toPx(),StrokeCap.Round) }
-                }
-                .pointerInput(p) {
+            Box(Modifier.size(side).then(padFrame).clipToBounds().background(palette.surface.copy(.39f))
+                .padDivider()
+                .pointerInput(s,p) {
                     awaitEachGesture {
                         val start = awaitFirstDown()
                         start.consume()
@@ -435,7 +527,8 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                         hide?.cancel()
                         trail.reset(start.position,start.uptimeMillis)
                         hint = PadHint.Hold
-                        gesture.down(start.uptimeMillis)
+                        activeKey = if (start.position.x < size.width/2f) left else right
+                        gesture.down(start.position.x,size.width)
                         val gain = p[Option.Speed]/10f
                         val accelerate = p.on(Option.Acceleration)
                         var speed = 0f
@@ -477,7 +570,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                                 }
                                 if (!e.pressed) {
                                     if (moved) hideSoon() else hint = null
-                                    gesture.up(e.uptimeMillis)
+                                    gesture.up()
                                     finished = true
                                     break
                                 }
@@ -490,6 +583,10 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                         }
                     }
                 }) {
+                Row(Modifier.matchParentSize()) {
+                    PadHalf(left)
+                    PadHalf(right)
+                }
                 PadStatus(hint,trail)
             }
         }
