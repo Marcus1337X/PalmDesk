@@ -565,7 +565,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                             }
                         }
                     }
-                },contentAlignment = Alignment.Center) {
+                },contentAlignment = Alignment.TopCenter) {
                 Row(Modifier.matchParentSize().padDivider()) {
                     PadHalf(left)
                     PadHalf(right)
