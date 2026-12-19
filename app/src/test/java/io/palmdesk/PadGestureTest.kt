@@ -10,7 +10,7 @@ class PadGestureTest {
     private val actions = mutableListOf<PadAction>()
     private fun TestScope.gesture() = PadGesture(this) { actions.add(it) }
 
-    @Test fun tapUsesStartingHalfAndSendsImmediately() = runTest {
+    @Test fun leftIsImmediateAndRightWaitsForSecondTap() = runTest {
         val pad = gesture()
         pad.down(99f,200)
         assertEquals(false,pad.move(4f))
@@ -18,6 +18,10 @@ class PadGestureTest {
         assertEquals(listOf(PadAction.Left),actions)
         pad.down(100f,200)
         pad.up()
+        advanceTimeBy(249)
+        assertEquals(listOf(PadAction.Left),actions)
+        advanceTimeBy(1)
+        runCurrent()
         assertEquals(listOf(PadAction.Left,PadAction.Right),actions)
     }
 
@@ -31,15 +35,49 @@ class PadGestureTest {
         assertEquals(listOf(PadAction.Left,PadAction.Left),actions)
     }
 
-    @Test fun doubleTapRightSendsTwoRightClicks() = runTest {
+    private fun TestScope.lock(pad: PadGesture) {
+        pad.down(170f,200)
+        pad.up()
+        advanceTimeBy(180)
+        pad.down(150f,200)
+        advanceTimeBy(90)
+        pad.up()
+    }
+
+    @Test fun rightDoubleTapLocksAcrossStrokesAndEitherHalfReleasesWithoutClick() = runTest {
         val pad = gesture()
-        repeat(2) {
-            pad.down(170f,200)
+        for (releaseX in listOf(20f,180f)) {
+            actions.clear()
+            lock(pad)
+            assertEquals(listOf(PadAction.Lock),actions)
+            for (x in listOf(30f,170f)) {
+                pad.down(x,200)
+                assertEquals(true,pad.move(12f))
+                pad.up()
+                advanceTimeBy(2100)
+                assertEquals(true,pad.locked)
+            }
+            pad.down(releaseX,200)
+            pad.move(3f)
             pad.up()
-            advanceTimeBy(80)
+            advanceUntilIdle()
+            assertEquals(false,pad.locked)
+            assertEquals(listOf(PadAction.Lock,PadAction.Release),actions)
         }
+    }
+
+    @Test fun cancellationDropsPendingRightClickAndClearsLockOnce() = runTest {
+        val pad = gesture()
+        pad.down(170f,200)
+        pad.up()
+        pad.cancel()
         advanceUntilIdle()
-        assertEquals(listOf(PadAction.Right,PadAction.Right),actions)
+        assertEquals(emptyList<PadAction>(),actions)
+        lock(pad)
+        pad.cancel()
+        pad.cancel()
+        advanceUntilIdle()
+        assertEquals(listOf(PadAction.Lock,PadAction.Release),actions)
     }
 
     @Test fun movementCancelsHoldAndClick() = runTest {

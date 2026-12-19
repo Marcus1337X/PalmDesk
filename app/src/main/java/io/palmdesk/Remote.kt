@@ -421,11 +421,12 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
             if (!s.foreground && action != PadAction.Release) return@PadGesture
             when (action) {
                 PadAction.Left -> { s.click(); left.press(); hint = PadHint.Left }
-                PadAction.Right -> { s.click(Session.MouseButton.Right); right.press(); hint = PadHint.Right }
+                PadAction.Right -> { s.click(Session.MouseButton.Right); hint = PadHint.Right }
                 PadAction.Drag -> { s.setDragging(true); activeKey.press(hold = true); hint = PadHint.Drag; feedback() }
-                PadAction.Release -> { s.setDragging(false); activeKey.release(); hint = PadHint.Release }
+                PadAction.Lock -> { s.setDragging(true); left.press(hold = true); hint = PadHint.Drag; feedback() }
+                PadAction.Release -> { s.setDragging(false); left.release(); right.release(); hint = PadHint.Release }
             }
-            if (action != PadAction.Drag) hideSoon()
+            if (action != PadAction.Drag && action != PadAction.Lock) hideSoon()
         }
     }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
@@ -450,10 +451,11 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                     awaitEachGesture {
                         val start = awaitFirstDown()
                         start.consume()
-                        var canClick = fling?.isActive != true
+                        gesture.flushRight()
+                        var canClick = !gesture.locked && fling?.isActive != true
                         fling?.cancel()
                         hide?.cancel()
-                        hint = null
+                        if (!gesture.locked) hint = null
                         var moved = false
                         var velocity = 0f
                         val slop = viewConfiguration.touchSlop
@@ -492,7 +494,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                                 velocity += (dy/dt-velocity)*weight
                             }
                             if (!e.pressed) {
-                                if (canClick && !moved) {
+                                if (canClick && !moved && !gesture.locked) {
                                     s.click(Session.MouseButton.Middle)
                                     wheel.press()
                                     hint = PadHint.Middle
@@ -524,11 +526,11 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                         val start = awaitFirstDown()
                         start.consume()
                         fling?.cancel()
-                        hide?.cancel()
                         trail.reset(start.position,start.uptimeMillis)
-                        hint = PadHint.Hold
-                        activeKey = if (start.position.x < size.width/2f) left else right
                         gesture.down(start.position.x,size.width)
+                        hide?.cancel()
+                        hint = if (gesture.locked) PadHint.Drag else PadHint.Hold
+                        activeKey = if (start.position.x < size.width/2f) left else right
                         val gain = p[Option.Speed]/10f
                         val accelerate = p.on(Option.Acceleration)
                         var speed = 0f
@@ -548,7 +550,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                                     if (!moved) {
                                         if (gesture.dragging) trail.reset(e.previousPosition,e.previousUptimeMillis)
                                         hide?.cancel()
-                                        if (!gesture.dragging) hint = PadHint.Move
+                                        if (!gesture.dragging && !gesture.locked) hint = PadHint.Move
                                     }
                                     trail.add(e.position,e.uptimeMillis)
                                     val previousTime = if (relative) e.previousUptimeMillis else start.uptimeMillis
@@ -569,7 +571,10 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                                     s.move(s.cursor+delta*(gain*accel))
                                 }
                                 if (!e.pressed) {
-                                    if (moved) hideSoon() else hint = null
+                                    if (!gesture.locked) {
+                                        if (moved) hideSoon() else hint = null
+                                        if (!moved && !gesture.dragging && activeKey === right) right.press()
+                                    }
                                     gesture.up()
                                     finished = true
                                     break
