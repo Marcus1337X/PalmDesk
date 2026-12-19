@@ -31,6 +31,17 @@ class PadGestureTest {
         assertEquals(listOf(PadAction.Left,PadAction.Left),actions)
     }
 
+    @Test fun doubleTapRightSendsTwoRightClicks() = runTest {
+        val pad = gesture()
+        repeat(2) {
+            pad.down(170f,200)
+            pad.up()
+            advanceTimeBy(80)
+        }
+        advanceUntilIdle()
+        assertEquals(listOf(PadAction.Right,PadAction.Right),actions)
+    }
+
     @Test fun movementCancelsHoldAndClick() = runTest {
         val pad = gesture()
         pad.down(105f,200)
