@@ -19,6 +19,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import kotlin.math.roundToInt
 import io.palmdesk.Option.*
 
+internal enum class PadDimension(val option: Option, val label: String,
+                                 val bounds: ClosedFloatingPointRange<Float>, val unit: String) {
+    PadSize(Pad,"触控板宽度",30f..70f,"%"),
+    ScrollWidth(WheelWidth,"滚轮宽度",32f..64f," dp"),
+    Spacing(WheelGap,"滚轮间隙",0f..24f," dp")
+}
+
 @Composable
 fun Settings(m: DeskModel,p: Preferences) {
     var reset by remember { mutableStateOf(false) }
@@ -56,14 +63,14 @@ fun Settings(m: DeskModel,p: Preferences) {
             }
         }
     }
-    @Composable fun range(o: Option,label: String,min: Int,max: Int) {
+    @Composable fun range(o: Option,label: String,bounds: ClosedFloatingPointRange<Float>,unit: String = "") {
         var preview by remember { mutableStateOf<Float?>(null) }
         val n = preview?.roundToInt() ?: p[o]
         Row(Modifier.padding(top = 12.dp)) {
             Text(label,Modifier.weight(1f))
-            Text(if (o == Speed) "${n/10f}×" else "$n%",color = palette.primary)
+            Text(if (o == Speed) "${n/10f}×" else "$n$unit",color = palette.primary)
         }
-        DeskSlider(label,preview ?: n.toFloat(),min.toFloat()..max.toFloat(),
+        DeskSlider(label,preview ?: n.toFloat(),bounds,
             change = { preview = it },finish = {
                 m.set(o,preview?.roundToInt() ?: n)
                 preview = null
@@ -110,14 +117,14 @@ fun Settings(m: DeskModel,p: Preferences) {
             divider()
             toggle(Hardware,"硬件加速")
         }
-        Group(Glyph.TouchApp,"触控板与虚拟按键") {
-            range(Pad,"触控板宽度",30,70)
-            divider()
-            range(Speed,"指针速度",5,20)
+        Group(Glyph.TouchApp,"触控板") {
+            for (item in PadDimension.entries) {
+                range(item.option,item.label,item.bounds,item.unit)
+                divider()
+            }
+            range(Speed,"指针速度",5f..20f)
             divider()
             toggle(Acceleration,"指针加速")
-            divider()
-            range(Opacity,"虚拟按键透明度",30,100)
         }
         Group(Glyph.VolumeUp,"设备与音频重定向") {
             toggle(Option.Clipboard,"共享剪贴板")

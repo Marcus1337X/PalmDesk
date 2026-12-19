@@ -10,6 +10,8 @@ object Glyph {
     val DesktopWindows @Composable get() = ImageVector.vectorResource(R.drawable.ic_desktop)
     val Add @Composable get() = ImageVector.vectorResource(R.drawable.ic_add)
     val Edit @Composable get() = ImageVector.vectorResource(R.drawable.ic_edit)
+    val SelectAll @Composable get() = ImageVector.vectorResource(R.drawable.ic_select_all)
+    val Paste @Composable get() = ImageVector.vectorResource(R.drawable.ic_paste)
     val ContentCopy @Composable get() = ImageVector.vectorResource(R.drawable.ic_copy)
     val Delete @Composable get() = ImageVector.vectorResource(R.drawable.ic_delete)
     val TouchApp @Composable get() = ImageVector.vectorResource(R.drawable.ic_hand_point)

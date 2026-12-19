@@ -4,7 +4,14 @@ package io.palmdesk
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -34,12 +41,13 @@ fun Remote(model: DeskModel,p: Preferences) {
     var adjust by remember { mutableStateOf(false) }
     var keys by remember { mutableStateOf(false) }
     var zoom by remember { mutableIntStateOf(100) }
-    var preview by remember { mutableStateOf<Float?>(null) }
-    val width = (preview ?: p[Option.Pad].toFloat()).roundToInt()
+    val preview = remember(adjust) { mutableStateMapOf<Option,Float>() }
+    fun dimension(option: Option) = preview[option]?.roundToInt() ?: p[option]
     val ctx = LocalContext.current
     val desktop = remember { DesktopView(ctx,s) }
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val online = s.phase == Phase.Online
+    val keyPanel = online && keys && !adjust && !keyboard
     val hostView = LocalView.current
     val pulse = { if (p.on(Option.Haptic)) hostView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); Unit }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
@@ -52,11 +60,10 @@ fun Remote(model: DeskModel,p: Preferences) {
             s.inputWarning = false
         }
     }
-    LaunchedEffect(bounds,s.phase) {
-        if (s.phase == Phase.Ready && !keyboard) s.start(bounds,p)
+    LaunchedEffect(bounds,s.phase,keyboard,s.foreground) {
+        if (s.foreground && s.phase == Phase.Ready && !keyboard) s.start(bounds,p)
     }
     LaunchedEffect(keyboard) {
-        if (!keyboard && s.phase == Phase.Ready) s.start(bounds,p)
         if (keyboard) { adjust = false; s.release() }
     }
     BackHandler {
@@ -74,19 +81,27 @@ fun Remote(model: DeskModel,p: Preferences) {
                     it.refresh(zoom,p.on(Option.Hardware),keyboard)
                 })
                 if (!keyboard) {
-                    if (keys && !adjust) Keys(s,p,pulse,Modifier.align(Alignment.BottomCenter))
-                    else Touchpad(s,p,width,pulse)
-                    if (adjust) Surface(Modifier.align(Alignment.TopCenter).padding(12.dp),
+                    if (keyPanel) Keys(s,pulse,Modifier.align(Alignment.BottomCenter))
+                    else Touchpad(s,p,dimension(Option.Pad),dimension(Option.WheelWidth).dp,
+                        dimension(Option.WheelGap).dp,pulse)
+                    if (adjust) Surface(Modifier.align(Alignment.TopStart).padding(10.dp).widthIn(max = 380.dp),
                         shape = panelShape,border = BorderStroke(1.dp,palette.outlineVariant),shadowElevation = 4.dp) {
-                        Row(Modifier.padding(horizontal = 12.dp),verticalAlignment = Alignment.CenterVertically) {
-                            Text("$width%")
-                            DeskSlider("触控板宽度",width.toFloat(),30f..70f,
-                                Modifier.weight(1f).padding(horizontal = 10.dp),
-                                change = { preview = it },
-                                finish = { model.set(Option.Pad,preview?.roundToInt() ?: width) })
-                            IconButton({ model.set(Option.Pad,width); adjust = false; preview = null }) {
-                                Icon(Glyph.Check,"完成")
+                        Row(Modifier.padding(start = 12.dp),verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                                for (item in PadDimension.entries) {
+                                    val option = item.option
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.width(86.dp)) {
+                                            Text(item.label,fontSize = 13.sp)
+                                            Text("${dimension(option)}${item.unit}",fontSize = 12.sp,color = palette.primary)
+                                        }
+                                        DeskSlider(item.label,preview[option] ?: p[option].toFloat(),item.bounds,
+                                            Modifier.weight(1f),change = { preview[option] = it },
+                                            finish = { model.set(option,dimension(option)) })
+                                    }
+                                }
                             }
+                            IconButton({ adjust = false }) { Icon(Glyph.Check,"完成") }
                         }
                     }
                 }
@@ -112,14 +127,21 @@ fun Remote(model: DeskModel,p: Preferences) {
                 TextButton({ s.close() }) { Text("取消") }
             }
         }
-        if (online) HorizontalDivider(thickness = Dp.Hairline,color = palette.outlineVariant)
-        Row(Modifier.fillMaxWidth().height(44.dp).background(if (online) palette.surface else Color.Transparent)) {
-            if (online) {
+        if (online) HorizontalDivider(thickness = Dp.Hairline,
+            color = if (keyPanel) Color(0xff555b65) else palette.outlineVariant)
+        val barColor = when {
+            keyPanel -> keyDeck
+            online -> palette.surface
+            else -> Color.Transparent
+        }
+        Row(Modifier.fillMaxWidth().height(44.dp).background(barColor)) {
+            if (online) CompositionLocalProvider(LocalContentColor provides
+                if (keyPanel) Color.White else palette.onSurface) {
                 Tool(Glyph.ZoomIn,"缩放","$zoom%",hold = { zoom = 100 }) {
                     val levels = listOf(100,115,130,150,175,200)
                     zoom = levels[(levels.indexOf(zoom)+1)%levels.size]
                 }
-                Tool(if (keys) Glyph.GridView else Glyph.TouchApp,"切换操作面板",
+                Tool(if (keys) Glyph.GridView else Glyph.TouchApp,"切换操作面板",selected = keyPanel,
                     hold = { s.release(); keys = false; adjust = true; desktop.keyboard(false) }) {
                     s.release()
                     if (adjust) adjust = false else keys = !keys
@@ -151,44 +173,54 @@ fun Remote(model: DeskModel,p: Preferences) {
 }
 
 @Composable
-private fun RowScope.Tool(icon: ImageVector,label: String,value: String = "",active: Boolean = false,hold: (() -> Unit)? = null,click: () -> Unit) {
-    Row(Modifier.weight(1f).fillMaxHeight().padding(3.dp).clip(corner).combinedClickable(onClick = click,onLongClick = hold),
-        verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.Center) {
-        Icon(icon,label,Modifier.size(22.dp),if (active) palette.primary else palette.onSurface)
-        if (value.isNotEmpty()) Text(value,Modifier.padding(start = 5.dp),fontSize = 13.sp)
+private fun RowScope.Tool(icon: ImageVector,label: String,value: String = "",active: Boolean = false,
+                         selected: Boolean = false,hold: (() -> Unit)? = null,click: () -> Unit) {
+    Box(Modifier.weight(1f).fillMaxHeight().clip(corner).combinedClickable(onClick = click,onLongClick = hold),
+        contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon,label,Modifier.size(22.dp),if (active) palette.primary else LocalContentColor.current)
+            if (value.isNotEmpty()) Text(value,Modifier.padding(start = 5.dp),fontSize = 13.sp)
+        }
+        if (selected) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
+            .size(24.dp,2.dp).background(Color(0xff60cdff),corner))
     }
 }
 
+private val keyDeck = Color(0xff1e222a)
+private val keyFace = Color(0xff393e47)
+private val keyLocked = Color(0xff0067b8)
+
 @Composable
-private fun Keys(s: Session,p: Preferences,pulse: () -> Unit,mod: Modifier) {
+private fun Keys(s: Session,pulse: () -> Unit,mod: Modifier) {
     val labels = listOf("Esc","Tab","Ctrl","Alt","全选","复制","粘贴","删除")
-    val gap = Arrangement.spacedBy(1.5.dp)
-    val keyColor = palette.surface.copy(alpha = p[Option.Opacity] / 100f)
-    Column(mod.widthIn(max = 520.dp).clip(RoundedCornerShape(topStart = 10.dp,topEnd = 10.dp)),
-        verticalArrangement = gap) {
+    // The inset belongs to each hit target so the seams never pass taps to the desktop.
+    Column(mod.fillMaxWidth().background(keyDeck)
+        .pointerInput(Unit) { detectTapGestures(onTap = {}) }
+        .padding(horizontal = 4.dp,vertical = 5.dp)) {
         repeat(2) { row ->
-            Row(Modifier.fillMaxWidth().height(52.dp),horizontalArrangement = gap) {
+            Row(Modifier.fillMaxWidth()) {
                 repeat(4) { col ->
                     val index = row*4+col
                     val held = index == 2 && s.ctrl || index == 3 && s.alt
-                    Box(Modifier.fillMaxHeight().weight(1f).clip(RoundedCornerShape(3.dp))
-                        .background(if (held) palette.primary else keyColor)
-                        .clickable {
-                            pulse()
-                            when(index) {
-                                0 -> s.tap(27)
-                                1 -> s.tap(9)
-                                2 -> { s.ctrl = !s.ctrl; s.key(0xA2,s.ctrl) }
-                                3 -> { s.alt = !s.alt; s.key(0xA4,s.alt) }
-                                4 -> s.shortcut(65)
-                                5 -> s.shortcut(67)
-                                6 -> s.shortcut(86)
-                                7 -> s.deleteForward()
-                            }
-                        },contentAlignment = Alignment.Center) {
-                        if (held) Icon(Glyph.LockFilled,"已锁定",Modifier.align(Alignment.TopEnd)
-                            .padding(4.dp).size(12.dp),palette.onPrimary)
-                        Text(labels[index],color = if (held) palette.onPrimary else palette.onSurface)
+                    val icon = when (index) {
+                        4 -> Glyph.SelectAll
+                        5 -> Glyph.ContentCopy
+                        6 -> Glyph.Paste
+                        7 -> Glyph.Delete
+                        else -> null
+                    }
+                    Keycap(labels[index],icon,held,Modifier.weight(1f)) {
+                        pulse()
+                        when(index) {
+                            0 -> s.tap(27)
+                            1 -> s.tap(9)
+                            2 -> { s.ctrl = !s.ctrl; s.key(0xA2,s.ctrl) }
+                            3 -> { s.alt = !s.alt; s.key(0xA4,s.alt) }
+                            4 -> s.shortcut(65)
+                            5 -> s.shortcut(67)
+                            6 -> s.shortcut(86)
+                            7 -> s.deleteForward()
+                        }
                     }
                 }
             }
@@ -197,7 +229,36 @@ private fun Keys(s: Session,p: Preferences,pulse: () -> Unit,mod: Modifier) {
 }
 
 @Composable
-private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
+private fun Keycap(label: String,icon: ImageVector?,held: Boolean,mod: Modifier,click: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val depth = remember { Animatable(0f) }
+    LaunchedEffect(source) {
+        source.interactions.collectLatest {
+            when (it) {
+                is PressInteraction.Press -> depth.snapTo(1f)
+                is PressInteraction.Release, is PressInteraction.Cancel -> depth.animateTo(0f,tween(110))
+            }
+        }
+    }
+    val face = if (held) keyLocked else keyFace
+    Box(mod.height(52.dp)
+        .clickable(interactionSource = source,indication = null,role = Role.Button,onClick = click)
+        .padding(1.5.dp)
+        .graphicsLayer { translationY = depth.value * 1.dp.toPx() }
+        .clip(corner)
+        .drawBehind { drawRect(lerp(face,Color.White,depth.value*.18f)) },
+        contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (icon != null) Icon(icon,null,Modifier.size(18.dp),Color.White)
+            Text(label,color = Color.White,fontSize = 15.sp,fontWeight = FontWeight.Medium,maxLines = 1)
+        }
+        if (held) Icon(Glyph.LockFilled,"已锁定",Modifier.align(Alignment.TopEnd)
+            .padding(4.dp).size(12.dp),Color.White)
+    }
+}
+
+@Composable
+private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp,pulse: () -> Unit) {
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
     val padTrail = remember { TouchTrail(scope) }
@@ -208,74 +269,12 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
     DisposableEffect(Unit) { onDispose { fling?.cancel() } }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { fling?.cancel() }
     BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp),contentAlignment = Alignment.BottomEnd) {
-        val size = minOf((maxWidth+20.dp)*(width/100f),maxHeight,maxWidth-48.dp)
-        val shape = panelShape
-        Row(Modifier.height(size),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.width(42.dp).fillMaxHeight().clip(shape)
-                .background(if (s.drag) palette.primary else palette.surface.copy(.74f))
-                .drawBehind { wheelTrail.draw(this,wheelInk) }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val start = awaitFirstDown()
-                        start.consume()
-                        wheelTrail.add(start.position, start = true)
-                        fling?.cancel()
-                        var moved = false
-                        var velocity = 0f
-                        val slop = viewConfiguration.touchSlop
-                        val step = 30f*density
-                        var carry = 0f
-                        fun scroll(delta: Float) {
-                            carry += delta
-                            while (abs(carry) >= step) {
-                                s.wheel(carry > 0)
-                                carry -= step*sign(carry)
-                            }
-                        }
-                        while (true) {
-                            val e = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
-                            e.consume()
-                            wheelTrail.add(e.position)
-                            val total = e.position.y-start.position.y
-                            val dy = e.position.y-e.previousPosition.y
-                            val dt = (e.uptimeMillis-e.previousUptimeMillis).coerceAtLeast(1)
-                            if (!moved && abs(total) > slop) {
-                                moved = true
-                                // A short intentional swipe must produce at least one full notch.
-                                s.wheel(total > 0)
-                                scroll(total-sign(total)*slop)
-                            } else if (moved) scroll(dy)
-                            if (moved && dy != 0f) {
-                                val weight = 1f - .6f.pow(dt/16f)
-                                velocity += (dy/dt-velocity)*weight
-                            }
-                            if (!e.pressed) {
-                                if (!moved) {
-                                    if ((e.position-start.position).getDistance() <= slop) {
-                                        s.toggleDrag()
-                                        pulse()
-                                    }
-                                } else if (dt < 80) fling = scope.launch {
-                                    var previous = e.uptimeMillis
-                                    while (abs(velocity) > .06f*density) {
-                                        val now = withFrameMillis { it }
-                                        if (now <= previous) continue
-                                        val decay = .88f.pow((now-previous)/16f)
-                                        // Integrate the same decay curve at any refresh rate.
-                                        scroll(velocity*16f*(1f-decay)/(1f-.88f))
-                                        velocity *= decay
-                                        previous = now
-                                    }
-                                }
-                                break
-                            }
-                        }
-                    }
-                },contentAlignment = Alignment.Center) {
-                Icon(if (s.drag) Glyph.LockFilled else Glyph.SwapVert,
-                    if (s.drag) "释放拖拽" else "滚轮与拖拽锁",Modifier.size(20.dp),tint = if (s.drag) palette.onPrimary else palette.onSurface)
-            }
-            Box(Modifier.size(size).clip(shape).background(palette.surface.copy(.34f))
+        val available = (maxWidth-wheelWidth-gap).coerceAtLeast(0.dp)
+        val size = minOf((maxWidth+20.dp)*(width/100f),maxHeight,available)
+        val padShape = if (gap == 0.dp) panelShape.copy(bottomEnd = CornerSize(0.dp)) else panelShape
+        val wheelShape = if (gap == 0.dp) RoundedCornerShape(topEnd = 10.dp,bottomEnd = 10.dp) else panelShape
+        Row(horizontalArrangement = Arrangement.spacedBy(gap),verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.size(size).clip(padShape).background(palette.surface.copy(.34f))
                 .drawBehind { padTrail.draw(this,padInk) }
                 .pointerInput(p) {
                     awaitEachGesture {
@@ -330,6 +329,70 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,pulse: () -> Unit) {
                         } finally { press?.cancel() }
                     }
                 })
+            Box(Modifier.size(wheelWidth,size/2).clip(wheelShape)
+                .background(if (s.drag) palette.primary else palette.surface.copy(.74f))
+                .drawBehind { wheelTrail.draw(this,wheelInk) }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val start = awaitFirstDown()
+                        start.consume()
+                        wheelTrail.add(start.position, start = true)
+                        fling?.cancel()
+                        var moved = false
+                        var velocity = 0f
+                        val slop = viewConfiguration.touchSlop
+                        val step = 30f*density
+                        var carry = 0f
+                        fun scroll(delta: Float) {
+                            carry += delta
+                            while (abs(carry) >= step) {
+                                s.wheel(up = carry < 0)
+                                carry -= step*sign(carry)
+                            }
+                        }
+                        while (true) {
+                            val e = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
+                            e.consume()
+                            wheelTrail.add(e.position)
+                            val total = e.position.y-start.position.y
+                            val dy = e.position.y-e.previousPosition.y
+                            val dt = (e.uptimeMillis-e.previousUptimeMillis).coerceAtLeast(1)
+                            if (!moved && abs(total) > slop) {
+                                moved = true
+                                // A short intentional swipe must produce at least one full notch.
+                                s.wheel(up = total < 0)
+                                scroll(total-sign(total)*slop)
+                            } else if (moved) scroll(dy)
+                            if (moved && dy != 0f) {
+                                val weight = 1f - .6f.pow(dt/16f)
+                                velocity += (dy/dt-velocity)*weight
+                            }
+                            if (!e.pressed) {
+                                if (!moved) {
+                                    if ((e.position-start.position).getDistance() <= slop) {
+                                        s.toggleDrag()
+                                        pulse()
+                                    }
+                                } else if (dt < 80) fling = scope.launch {
+                                    var previous = e.uptimeMillis
+                                    while (abs(velocity) > .06f*density) {
+                                        val now = withFrameMillis { it }
+                                        if (now <= previous) continue
+                                        val decay = .88f.pow((now-previous)/16f)
+                                        // Integrate the same decay curve at any refresh rate.
+                                        scroll(velocity*16f*(1f-decay)/(1f-.88f))
+                                        velocity *= decay
+                                        previous = now
+                                    }
+                                }
+                                break
+                            }
+                        }
+                    }
+                },contentAlignment = Alignment.Center) {
+                Icon(if (s.drag) Glyph.LockFilled else Glyph.SwapVert,
+                    if (s.drag) "释放拖拽" else "滚轮与拖拽锁",Modifier.size(20.dp),tint = if (s.drag) palette.onPrimary else palette.onSurface)
+            }
         }
     }
 }

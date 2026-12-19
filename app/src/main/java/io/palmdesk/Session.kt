@@ -43,7 +43,10 @@ class Session(private val app: Application) {
     @Volatile var authFailed = false
     private var username = ""
     private var password = ""
-    private var foreground = true
+    var foreground by mutableStateOf(false)
+        private set
+    val running get() = phase == Phase.Connecting || phase == Phase.Online || phase == Phase.Retry
+    private val service = Intent(app,SessionService::class.java)
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private var defaultNetwork by mutableStateOf<Network?>(null)
     val waitingForNetwork get() = phase == Phase.Retry && defaultNetwork == null
@@ -86,8 +89,9 @@ class Session(private val app: Application) {
 
     fun start(size: IntSize, p: Preferences) {
         val d = device ?: return
-        if (phase != Phase.Ready || size.width == 0 || size.height == 0) return
+        if (!foreground || phase != Phase.Ready || size.width == 0 || size.height == 0) return
         phase = Phase.Connecting
+        app.startSessionService { app.startForegroundService(service) }
         authFailed = false
         error = ""
         val custom = p.on(Option.Custom)
@@ -241,6 +245,7 @@ class Session(private val app: Application) {
     }
     fun retry() { phase = if (password.isEmpty()) Phase.Login else Phase.Ready }
     private fun dispose() {
+        app.stopService(service)
         main.removeCallbacks(deadline)
         if (sharing) clipboard.removePrimaryClipChangedListener(listener)
         lastClip = null
@@ -278,13 +283,12 @@ class Session(private val app: Application) {
     }
     fun foreground(value: Boolean) {
         foreground = value
-        if (!value) release()
-        updateReconnectGate()
+        if (!value) release() else desktop?.invalidate()
     }
     private fun updateReconnectGate() {
         // FreeRDP waits here before counting an attempt. Disconnect wakes the same event.
         if (handle != 0L && phase != Phase.Closing) {
-            Rdp.freerdp_set_foreground(handle, foreground && defaultNetwork != null)
+            Rdp.freerdp_set_foreground(handle, defaultNetwork != null)
         }
     }
     fun sendClipboard() {

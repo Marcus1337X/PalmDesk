@@ -21,6 +21,7 @@ import androidx.datastore.preferences.core.Preferences
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -35,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<DeskModel>()
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         enableEdgeToEdge()
@@ -49,6 +51,14 @@ class MainActivity : ComponentActivity() {
             }
             val dark = when(p[Option.Theme]) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
             val online = model.session.phase == Phase.Online
+            LaunchedEffect(online,model.session.foreground) {
+                if (android.os.Build.VERSION.SDK_INT >= 33 && online && model.session.foreground &&
+                    !p.on(Option.NotificationAsked) &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    model.set(Option.NotificationAsked,1)
+                    notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
             LaunchedEffect(p[Option.Rotation]) {
                 requestedOrientation = listOf(1,0,4)[p[Option.Rotation]]
             }

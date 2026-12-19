@@ -65,7 +65,8 @@ private object Vault {
 private val Context.settings by preferencesDataStore("settings")
 enum class Option(val initial: Int = 0) {
     Theme, ScreenPrivacy(1), Awake(1), Udp, Haptic(1), Rotation, Custom, Width(1280), Height(960), Scale(100),
-    Hardware(1), Pad(60), Speed(10), Acceleration(1), Opacity(50), Clipboard(1), Audio, Mic;
+    Hardware(1), Pad(60), WheelWidth(42), WheelGap(0), Speed(10), Acceleration(1),
+    Clipboard(1), Audio, Mic, NotificationAsked;
     val key = intPreferencesKey(name)
 }
 operator fun Preferences.get(o: Option) = this[o.key] ?: o.initial
@@ -76,7 +77,7 @@ class DeskModel(app: Application) : AndroidViewModel(app) {
     private val store = app.settings
     val devices = db.devices().observe().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val prefs = store.data.stateIn(viewModelScope, SharingStarted.Eagerly, emptyPreferences())
-    val session = Session(app)
+    val session = (app as PalmDeskApp).session
     private val temporary = mutableMapOf<String, String>()
     val errors = MutableSharedFlow<String>()
 
@@ -114,7 +115,7 @@ class DeskModel(app: Application) : AndroidViewModel(app) {
         if (session.device == d) session.prepare(d, password)
     }
     override fun onCleared() {
-        session.close()
+        if (!session.running) session.close()
         db.close()
     }
 }
