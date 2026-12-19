@@ -71,7 +71,7 @@ fun Settings(m: DeskModel,p: Preferences) {
             Text(if (o == Speed) "${n/10f}×" else "$n$unit",color = palette.primary)
         }
         DeskSlider(label,preview ?: n.toFloat(),bounds,
-            change = { preview = it },finish = {
+            change = { preview = it.roundToInt().toFloat() },finish = {
                 m.set(o,preview?.roundToInt() ?: n)
                 preview = null
             })

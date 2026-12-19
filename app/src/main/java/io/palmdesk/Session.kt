@@ -36,7 +36,7 @@ class Session(private val app: Application) {
         private set
     @Volatile var hidden = false
         private set
-    var drag by mutableStateOf(false)
+    private var drag = false
     var ctrl by mutableStateOf(false)
     var alt by mutableStateOf(false)
     @Volatile var handle = 0L
@@ -329,8 +329,8 @@ class Session(private val app: Application) {
         mouse(button or 0x8000)
         mouse(button)
     }
-    fun toggleDrag() {
-        if (mouse(if (drag) 0x1000 else 0x9000)) drag = !drag
+    fun setDragging(down: Boolean) {
+        if (drag != down && mouse(if (down) 0x9000 else 0x1000)) drag = down
     }
     fun key(vk: Int, down: Boolean) {
         if (phase == Phase.Online) Rdp.freerdp_send_key_event(handle,vk,down)
@@ -362,7 +362,7 @@ class Session(private val app: Application) {
         }
     }
     fun release() {
-        if (drag) toggleDrag()
+        setDragging(false)
         if (ctrl) key(0xA2,false)
         if (alt) key(0xA4,false)
         ctrl = false

@@ -4,8 +4,11 @@ package io.palmdesk
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -82,7 +85,7 @@ fun Remote(model: DeskModel,p: Preferences) {
                 })
                 if (!keyboard) {
                     if (keyPanel) Keys(s,pulse,Modifier.align(Alignment.BottomCenter))
-                    else Touchpad(s,p,dimension(Option.Pad),dimension(Option.WheelWidth).dp,
+                    else if (s.foreground) Touchpad(s,p,dimension(Option.Pad),dimension(Option.WheelWidth).dp,
                         dimension(Option.WheelGap).dp,pulse)
                     if (adjust) Surface(Modifier.align(Alignment.TopStart).padding(10.dp).widthIn(max = 380.dp),
                         shape = panelShape,border = BorderStroke(1.dp,palette.outlineVariant),shadowElevation = 4.dp) {
@@ -96,7 +99,7 @@ fun Remote(model: DeskModel,p: Preferences) {
                                             Text("${dimension(option)}${item.unit}",fontSize = 12.sp,color = palette.primary)
                                         }
                                         DeskSlider(item.label,preview[option] ?: p[option].toFloat(),item.bounds,
-                                            Modifier.weight(1f),change = { preview[option] = it },
+                                            Modifier.weight(1f),change = { preview[option] = it.roundToInt().toFloat() },
                                             finish = { model.set(option,dimension(option)) })
                                     }
                                 }
@@ -257,110 +260,125 @@ private fun Keycap(label: String,icon: ImageVector?,held: Boolean,mod: Modifier,
     }
 }
 
+private enum class PadHint(val label: String) {
+    Hold("长按"), Move("移动"), Left("左键"), Right("右键"),
+    Drag("拖拽"), Release("释放"), Up("上滚"), Down("下滚")
+}
+
+@Composable
+private fun PadStatus(hint: PadHint?,trail: MiniTrail) {
+    var last by remember { mutableStateOf(PadHint.Move) }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(hint) {
+        if (hint == PadHint.Hold) delay(120)
+        if (hint != null) last = hint
+        visible = hint != null
+    }
+    AnimatedVisibility(visible = visible,enter = fadeIn(tween(90)),exit = fadeOut(tween(150))) {
+        val shown = last
+        Row(Modifier.padding(6.dp).background(Color(0xb3222831),corner)
+            .padding(horizontal = 6.dp,vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (shown == PadHint.Hold) {
+                val progress = remember { Animatable(.2f) }
+                LaunchedEffect(Unit) { progress.animateTo(1f,tween(DRAG_DELAY.toInt()-120,easing = LinearEasing)) }
+                CircularProgressIndicator(progress = { progress.value },modifier = Modifier.size(16.dp),
+                    color = Color(0xff60cdff),trackColor = Color.White.copy(.36f),strokeWidth = 2.dp)
+            } else if (shown == PadHint.Move || shown == PadHint.Drag) {
+                Canvas(Modifier.size(30.dp,20.dp).clipToBounds()) {
+                    trail.draw(this,shown == PadHint.Drag)
+                }
+            } else if (shown == PadHint.Left || shown == PadHint.Right) {
+                Canvas(Modifier.size(14.dp,18.dp)) {
+                    val line = 1.3.dp.toPx()
+                    drawRoundRect(Color.White,cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(line))
+                    val x = if (shown == PadHint.Left) size.width*.27f else size.width*.73f
+                    drawLine(Color(0xff60cdff),Offset(x,3.dp.toPx()),Offset(x,7.dp.toPx()),
+                        3.dp.toPx(),StrokeCap.Round)
+                }
+            } else {
+                val icon = if (shown == PadHint.Release) Glyph.Check else Glyph.ExpandMore
+                Icon(icon,null,Modifier.size(16.dp).rotate(if (shown == PadHint.Up) 180f else 0f),Color.White)
+            }
+            if (shown != PadHint.Move) Text(shown.label,color = Color.White,fontSize = 12.sp,lineHeight = 16.sp,maxLines = 1)
+        }
+    }
+}
+
 @Composable
 private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp,pulse: () -> Unit) {
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
-    val padTrail = remember { TouchTrail(scope) }
-    val wheelTrail = remember { TouchTrail(scope) }
-    val padInk = palette.primary
-    val wheelInk = if (s.drag) palette.onPrimary else padInk
+    val trail = remember { MiniTrail() }
+    val dots = palette.onSurface.copy(.24f)
+    var hint by remember { mutableStateOf<PadHint?>(null) }
+    var hide by remember { mutableStateOf<Job?>(null) }
     var fling by remember { mutableStateOf<Job?>(null) }
-    DisposableEffect(Unit) { onDispose { fling?.cancel() } }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { fling?.cancel() }
+    val feedback by rememberUpdatedState(pulse)
+    fun hideSoon() {
+        hide?.cancel()
+        hide = scope.launch { delay(400); hint = null }
+    }
+    val gesture = remember(s) {
+        PadGesture(scope) { action ->
+            if (!s.foreground && action != PadAction.Release) return@PadGesture
+            when (action) {
+                PadAction.Left -> { s.click(); hint = PadHint.Left }
+                PadAction.Right -> { s.click(true); hint = PadHint.Right }
+                PadAction.Drag -> { s.setDragging(true); hint = PadHint.Drag; feedback() }
+                PadAction.Release -> { s.setDragging(false); hint = PadHint.Release }
+            }
+            if (action != PadAction.Drag) hideSoon()
+        }
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+        gesture.cancel()
+        fling?.cancel()
+        hide?.cancel()
+        hint = null
+    }
+    DisposableEffect(gesture) { onDispose { gesture.cancel(); fling?.cancel(); hide?.cancel() } }
     BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp),contentAlignment = Alignment.BottomEnd) {
         val available = (maxWidth-wheelWidth-gap).coerceAtLeast(0.dp)
         val size = minOf((maxWidth+20.dp)*(width/100f),maxHeight,available)
-        val padShape = if (gap == 0.dp) panelShape.copy(bottomEnd = CornerSize(0.dp)) else panelShape
-        val wheelShape = if (gap == 0.dp) RoundedCornerShape(topEnd = 10.dp,bottomEnd = 10.dp) else panelShape
+        val padShape = if (gap == 0.dp) RoundedCornerShape(topEnd = 10.dp,bottomEnd = 10.dp) else panelShape
+        val wheelShape = if (gap == 0.dp) RoundedCornerShape(topStart = 10.dp,bottomStart = 10.dp) else panelShape
         Row(horizontalArrangement = Arrangement.spacedBy(gap),verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.size(size).clip(padShape).background(palette.surface.copy(.34f))
-                .drawBehind { padTrail.draw(this,padInk) }
-                .pointerInput(p) {
-                    awaitEachGesture {
-                        val start = awaitFirstDown()
-                        start.consume()
-                        padTrail.add(start.position, start = true)
-                        fling?.cancel()
-                        val gain = p[Option.Speed]/10f
-                        val accelerate = p.on(Option.Acceleration)
-                        val dragging = s.drag
-                        val threshold = if (dragging) 0f else density*2
-                        var speed = 0f
-                        var direction = Offset.Zero
-                        var moved = false
-                        var held = false
-                        val press = if (dragging) null else scope.launch {
-                            delay(viewConfiguration.longPressTimeoutMillis)
-                            held = true
-                            s.click(true)
-                        }
-                        try {
-                            while (true) {
-                                val e = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
-                                e.consume()
-                                padTrail.add(e.position)
-                                val delta = e.position - if (moved) e.previousPosition else start.position
-                                val distance = delta.getDistance()
-                                if (!held && distance > (if (moved) 0f else threshold)) {
-                                    val previousTime = if (moved) e.previousUptimeMillis else start.uptimeMillis
-                                    val dt = (e.uptimeMillis-previousTime).coerceAtLeast(1).toFloat()
-                                    // Drop momentum on a correction. Smooth acceleration but brake immediately.
-                                    if (accelerate) {
-                                        val sample = (distance / density / dt).coerceAtMost(1.8f)
-                                        val reversed = direction.x*delta.x + direction.y*delta.y < 0f
-                                        speed = when {
-                                            reversed -> 0f
-                                            !moved || dt >= 80f || sample < speed -> sample
-                                            else -> speed + (sample-speed)*dt/(dt+16f)
-                                        }
-                                        direction = delta
-                                    }
-                                    if (!moved) press?.cancel()
-                                    moved = true
-                                    val accel = if (accelerate) .26f+speed*1.8f else 1f
-                                    s.move(s.cursor+delta*(gain*accel))
-                                }
-                                if (!e.pressed) {
-                                    if (!dragging && !held && !moved) s.click()
-                                    break
-                                }
-                            }
-                        } finally { press?.cancel() }
-                    }
-                })
-            Box(Modifier.size(wheelWidth,size/2).clip(wheelShape)
-                .background(if (s.drag) palette.primary else palette.surface.copy(.74f))
-                .drawBehind { wheelTrail.draw(this,wheelInk) }
+            Box(Modifier.size(wheelWidth,size).clip(wheelShape)
+                .background(palette.surface.copy(.74f))
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val start = awaitFirstDown()
                         start.consume()
-                        wheelTrail.add(start.position, start = true)
                         fling?.cancel()
                         var moved = false
                         var velocity = 0f
                         val slop = viewConfiguration.touchSlop
                         val step = 30f*density
                         var carry = 0f
+                        fun notch(up: Boolean) {
+                            s.wheel(up)
+                            hint = if (up) PadHint.Up else PadHint.Down
+                            hideSoon()
+                        }
                         fun scroll(delta: Float) {
                             carry += delta
                             while (abs(carry) >= step) {
-                                s.wheel(up = carry < 0)
+                                notch(up = carry < 0)
                                 carry -= step*sign(carry)
                             }
                         }
                         while (true) {
                             val e = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
                             e.consume()
-                            wheelTrail.add(e.position)
                             val total = e.position.y-start.position.y
                             val dy = e.position.y-e.previousPosition.y
                             val dt = (e.uptimeMillis-e.previousUptimeMillis).coerceAtLeast(1)
                             if (!moved && abs(total) > slop) {
                                 moved = true
                                 // A short intentional swipe must produce at least one full notch.
-                                s.wheel(up = total < 0)
+                                notch(up = total < 0)
                                 scroll(total-sign(total)*slop)
                             } else if (moved) scroll(dy)
                             if (moved && dy != 0f) {
@@ -368,12 +386,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                                 velocity += (dy/dt-velocity)*weight
                             }
                             if (!e.pressed) {
-                                if (!moved) {
-                                    if ((e.position-start.position).getDistance() <= slop) {
-                                        s.toggleDrag()
-                                        pulse()
-                                    }
-                                } else if (dt < 80) fling = scope.launch {
+                                if (moved && dt < 80) fling = scope.launch {
                                     var previous = e.uptimeMillis
                                     while (abs(velocity) > .06f*density) {
                                         val now = withFrameMillis { it }
@@ -390,8 +403,81 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                         }
                     }
                 },contentAlignment = Alignment.Center) {
-                Icon(if (s.drag) Glyph.LockFilled else Glyph.SwapVert,
-                    if (s.drag) "释放拖拽" else "滚轮与拖拽锁",Modifier.size(20.dp),tint = if (s.drag) palette.onPrimary else palette.onSurface)
+                Icon(Glyph.SwapVert,"滚轮",Modifier.size(20.dp),tint = palette.onSurface)
+            }
+            Box(Modifier.size(size).clip(padShape).background(palette.surface.copy(.34f))
+                .drawWithCache {
+                    val step = 15.dp.toPx()
+                    val count = (this.size.minDimension / step).toInt()
+                    val inset = (this.size.width - (count-1)*step)/2f
+                    val points = List(count*count) { i ->
+                        Offset(inset+(i%count)*step,inset+(i/count)*step)
+                    }
+                    onDrawBehind { drawPoints(points,PointMode.Points,dots,1.6.dp.toPx(),StrokeCap.Round) }
+                }
+                .pointerInput(p) {
+                    awaitEachGesture {
+                        val start = awaitFirstDown()
+                        start.consume()
+                        fling?.cancel()
+                        hide?.cancel()
+                        trail.reset(start.position,start.uptimeMillis)
+                        hint = PadHint.Hold
+                        gesture.down(start.uptimeMillis)
+                        val gain = p[Option.Speed]/10f
+                        val accelerate = p.on(Option.Acceleration)
+                        val threshold = density*2
+                        var speed = 0f
+                        var direction = Offset.Zero
+                        var moved = false
+                        var finished = false
+                        try {
+                            while (true) {
+                                val e = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
+                                if (e.isConsumed) break
+                                e.consume()
+                                val delta = e.position - if (moved) e.previousPosition else start.position
+                                val distance = delta.getDistance()
+                                if (distance > (if (moved || gesture.dragging) 0f else threshold)) {
+                                    if (!moved) {
+                                        gesture.move()
+                                        hide?.cancel()
+                                        if (!gesture.dragging) hint = PadHint.Move
+                                    }
+                                    trail.add(e.position,e.uptimeMillis)
+                                    val previousTime = if (moved) e.previousUptimeMillis else start.uptimeMillis
+                                    val dt = (e.uptimeMillis-previousTime).coerceAtLeast(1).toFloat()
+                                    // Drop momentum on a correction. Smooth acceleration but brake immediately.
+                                    if (accelerate) {
+                                        val sample = (distance / density / dt).coerceAtMost(1.8f)
+                                        val reversed = direction.x*delta.x + direction.y*delta.y < 0f
+                                        speed = when {
+                                            reversed -> 0f
+                                            !moved || dt >= 80f || sample < speed -> sample
+                                            else -> speed + (sample-speed)*dt/(dt+16f)
+                                        }
+                                        direction = delta
+                                    }
+                                    moved = true
+                                    val accel = if (accelerate) .26f+speed*1.8f else 1f
+                                    s.move(s.cursor+delta*(gain*accel))
+                                }
+                                if (!e.pressed) {
+                                    if (moved) hideSoon() else hint = null
+                                    gesture.up(e.uptimeMillis)
+                                    finished = true
+                                    break
+                                }
+                            }
+                        } finally {
+                            if (!finished) {
+                                gesture.cancel()
+                                hint = null
+                            }
+                        }
+                    }
+                }) {
+                PadStatus(hint,trail)
             }
         }
     }
