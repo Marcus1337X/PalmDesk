@@ -333,13 +333,7 @@ private class PadKey(private val scope: CoroutineScope) {
 private fun Modifier.keyTravel(key: PadKey) = graphicsLayer {
     translationY = 1.4.dp.toPx()*key.depth.value
 }.drawBehind {
-    drawRect(Color(0xffe4f6ff).copy(alpha = .6f*key.depth.value))
-}
-
-private fun Modifier.padRim(radius: Dp): Modifier {
-    val shape = RoundedCornerShape(radius)
-    val rim = Brush.linearGradient(listOf(Color(0xedffffff),Color(0x73ffffff),Color(0x54ffffff),Color(0xbdffffff)))
-    return border(.6.dp,Color(0x430d3054),shape).border(1.6.dp,rim,shape).clip(shape)
+    drawRect(Color(0xff80d4ff).copy(alpha = .13f*key.depth.value))
 }
 
 private fun Modifier.padDivider(at: Dp? = null) = drawWithContent {
@@ -347,13 +341,12 @@ private fun Modifier.padDivider(at: Dp? = null) = drawWithContent {
     val x = at?.toPx() ?: center.x
     val top = Offset(x,0f)
     val bottom = Offset(x,size.height)
-    drawLine(Color(0x5512375f),top,bottom,2.5.dp.toPx())
-    drawLine(Color(0xc9ffffff),top,bottom,1.5.dp.toPx())
+    drawLine(Color.White.copy(.52f),top,bottom,1.dp.toPx())
 }
 
 @Composable
 private fun RowScope.PadHalf(key: PadKey) {
-    val dots = palette.onSurface.copy(.28f)
+    val dots = Color.White.copy(.22f)
     Spacer(Modifier.weight(1f).fillMaxHeight().keyTravel(key).drawWithCache {
         val step = 15.dp.toPx()
         val cols = (size.width/step).toInt()
@@ -366,13 +359,13 @@ private fun RowScope.PadHalf(key: PadKey) {
 
 @Composable
 private fun WheelFace(key: PadKey,flash: () -> Float) {
-    val ink = if (palette.onSurface.luminance() < .5f) Color(0xff294668) else Color.White
+    val ink = Color.White.copy(.80f)
     Canvas(Modifier.fillMaxSize().keyTravel(key).semantics { contentDescription = "滚轮，轻点中键" }) {
         val unit = 1.dp.toPx()
         val pulse = flash()
         fun arrow(dir: Int) {
             val light = (dir*pulse).coerceIn(0f,1f)
-            val color = lerp(ink,Color(0xff0067d5),light)
+            val color = lerp(ink,Color(0xff60cdff),light)
             val y = center.y+dir*(center.y-24*unit+2*unit*light)
             val tip = Offset(center.x,y+dir*3*unit)
             for (side in listOf(-1,1)) {
@@ -430,12 +423,12 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
         val side = minOf((maxWidth+20.dp)*(width/100f),maxHeight,available)
         val radius = (side*.095f).coerceIn(16.dp,25.dp)
         val joined = gap == 0.dp
-        val frame = if (joined) Modifier.padRim(radius).padDivider(wheelWidth) else Modifier
-        val wheelFrame = if (joined) Modifier else Modifier.padRim(minOf(radius,wheelWidth*.45f))
-        val padFrame = if (joined) Modifier else Modifier.padRim(radius)
+        val frame = if (joined) Modifier.clip(RoundedCornerShape(radius)).padDivider(wheelWidth) else Modifier
+        val wheelFrame = if (joined) Modifier else Modifier.clip(RoundedCornerShape(minOf(radius,wheelWidth*.45f)))
+        val padFrame = if (joined) Modifier else Modifier.clip(RoundedCornerShape(radius))
         Row(frame,horizontalArrangement = Arrangement.spacedBy(gap),verticalAlignment = Alignment.Bottom) {
             Box(Modifier.size(wheelWidth,side).then(wheelFrame).clipToBounds()
-                .background(palette.surface.copy(.74f))
+                .background(Color.White.copy(.24f))
                 .pointerInput(s) {
                     awaitEachGesture {
                         val start = awaitFirstDown()
@@ -508,8 +501,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                 },contentAlignment = Alignment.Center) {
                 WheelFace(wheel) { flash.value }
             }
-            Box(Modifier.size(side).then(padFrame).clipToBounds().background(palette.surface.copy(.39f))
-                .padDivider()
+            Box(Modifier.size(side).then(padFrame).clipToBounds().background(Color.White.copy(.20f))
                 .pointerInput(s,p) {
                     awaitEachGesture {
                         val start = awaitFirstDown()
@@ -573,8 +565,8 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                             }
                         }
                     }
-                }) {
-                Row(Modifier.matchParentSize()) {
+                },contentAlignment = Alignment.Center) {
+                Row(Modifier.matchParentSize().padDivider()) {
                     PadHalf(left)
                     PadHalf(right)
                 }

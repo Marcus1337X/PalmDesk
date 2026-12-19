@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
 
-// Draw only inside the top-left indicator. Keep the newest point centered.
+// Draw only inside the status indicator. Keep the newest point centered.
 internal class MiniTrail {
     private val points = ArrayDeque<Offset>()
     private val revision = mutableIntStateOf(0)
