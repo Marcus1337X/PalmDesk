@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -263,10 +262,8 @@ private fun Keycap(label: String,icon: ImageVector?,held: Boolean,mod: Modifier,
     }
 }
 
-private const val HOLD_HINT_DELAY = 120L
-
 private enum class PadHint(val label: String) {
-    Hold("长按"), Move("移动"), Left("左键"), Right("右键"),
+    Move("移动"), Left("左键"), Right("右键"),
     Drag("拖拽"), Release("释放"), Middle("中键")
 }
 
@@ -275,7 +272,6 @@ private fun PadStatus(hint: PadHint?,trail: MiniTrail) {
     var last by remember { mutableStateOf(PadHint.Move) }
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(hint) {
-        if (hint == PadHint.Hold) delay(HOLD_HINT_DELAY)
         if (hint != null) last = hint
         visible = hint != null
     }
@@ -283,12 +279,7 @@ private fun PadStatus(hint: PadHint?,trail: MiniTrail) {
         val shown = last
         Box(Modifier.padding(6.dp).size(42.dp,30.dp).background(Color(0xb3222831),panelShape)
             .semantics { contentDescription = shown.label },contentAlignment = Alignment.Center) {
-            if (shown == PadHint.Hold) {
-                val progress = remember { Animatable(HOLD_HINT_DELAY.toFloat()/DRAG_DELAY) }
-                LaunchedEffect(Unit) { progress.animateTo(1f,tween((DRAG_DELAY-HOLD_HINT_DELAY).toInt(),easing = LinearEasing)) }
-                CircularProgressIndicator(progress = { progress.value },modifier = Modifier.size(16.dp),
-                    color = Color(0xff60cdff),trackColor = Color.White.copy(.36f),strokeWidth = 2.dp)
-            } else if (shown == PadHint.Move || shown == PadHint.Drag) {
+            if (shown == PadHint.Move || shown == PadHint.Drag) {
                 Canvas(Modifier.size(36.dp,24.dp).clipToBounds()) {
                     trail.draw(this,shown == PadHint.Drag)
                 }
@@ -406,7 +397,6 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
     val left = remember { PadKey(scope) }
     val right = remember { PadKey(scope) }
     val wheel = remember { PadKey(scope) }
-    var activeKey by remember { mutableStateOf(left) }
     val flash = remember { Animatable(0f) }
     var hint by remember { mutableStateOf<PadHint?>(null) }
     var hide by remember { mutableStateOf<Job?>(null) }
@@ -422,11 +412,10 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
             when (action) {
                 PadAction.Left -> { s.click(); left.press(); hint = PadHint.Left }
                 PadAction.Right -> { s.click(Session.MouseButton.Right); hint = PadHint.Right }
-                PadAction.Drag -> { s.setDragging(true); activeKey.press(hold = true); hint = PadHint.Drag; feedback() }
                 PadAction.Lock -> { s.setDragging(true); left.press(hold = true); hint = PadHint.Drag; feedback() }
                 PadAction.Release -> { s.setDragging(false); left.release(); right.release(); hint = PadHint.Release }
             }
-            if (action != PadAction.Drag && action != PadAction.Lock) hideSoon()
+            if (action != PadAction.Lock) hideSoon()
         }
     }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
@@ -529,8 +518,8 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                         trail.reset(start.position,start.uptimeMillis)
                         gesture.down(start.position.x,size.width)
                         hide?.cancel()
-                        hint = if (gesture.locked) PadHint.Drag else PadHint.Hold
-                        activeKey = if (start.position.x < size.width/2f) left else right
+                        hint = if (gesture.locked) PadHint.Drag else null
+                        val rightHalf = start.position.x >= size.width/2f
                         val gain = p[Option.Speed]/10f
                         val accelerate = p.on(Option.Acceleration)
                         var speed = 0f
@@ -542,18 +531,15 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                                 val e = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
                                 if (e.isConsumed) break
                                 e.consume()
-                                // Never replay pre-drag jitter as the first movement of the held button.
-                                val relative = moved || gesture.dragging
-                                val delta = e.position - if (relative) e.previousPosition else start.position
+                                val delta = e.position - if (moved) e.previousPosition else start.position
                                 val distance = delta.getDistance()
                                 if (gesture.move(distance/density)) {
                                     if (!moved) {
-                                        if (gesture.dragging) trail.reset(e.previousPosition,e.previousUptimeMillis)
                                         hide?.cancel()
-                                        if (!gesture.dragging && !gesture.locked) hint = PadHint.Move
+                                        if (!gesture.locked) hint = PadHint.Move
                                     }
                                     trail.add(e.position,e.uptimeMillis)
-                                    val previousTime = if (relative) e.previousUptimeMillis else start.uptimeMillis
+                                    val previousTime = if (moved) e.previousUptimeMillis else start.uptimeMillis
                                     val dt = (e.uptimeMillis-previousTime).coerceAtLeast(1).toFloat()
                                     // Drop momentum on a correction. Smooth acceleration but brake immediately.
                                     if (accelerate) {
@@ -573,7 +559,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                                 if (!e.pressed) {
                                     if (!gesture.locked) {
                                         if (moved) hideSoon() else hint = null
-                                        if (!moved && !gesture.dragging && activeKey === right) right.press()
+                                        if (!moved && rightHalf) right.press()
                                     }
                                     gesture.up()
                                     finished = true

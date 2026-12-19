@@ -13,7 +13,7 @@ class PadGestureTest {
     @Test fun leftIsImmediateAndRightWaitsForSecondTap() = runTest {
         val pad = gesture()
         pad.down(99f,200)
-        assertEquals(false,pad.move(4f))
+        assertEquals(false,pad.move(2f))
         pad.up()
         assertEquals(listOf(PadAction.Left),actions)
         pad.down(100f,200)
@@ -58,7 +58,7 @@ class PadGestureTest {
                 assertEquals(true,pad.locked)
             }
             pad.down(releaseX,200)
-            pad.move(3f)
+            pad.move(1f)
             pad.up()
             advanceUntilIdle()
             assertEquals(false,pad.locked)
@@ -80,58 +80,35 @@ class PadGestureTest {
         assertEquals(listOf(PadAction.Lock,PadAction.Release),actions)
     }
 
-    @Test fun movementCancelsHoldAndClick() = runTest {
+    @Test fun motionStartsAboveTwoDpAndKeepsFineAdjustments() = runTest {
         val pad = gesture()
         pad.down(105f,200)
-        advanceTimeBy(300)
-        assertEquals(true,pad.move(6.1f))
-        advanceTimeBy(2000)
-        pad.up()
-        advanceUntilIdle()
-        assertEquals(emptyList<PadAction>(),actions)
-    }
-
-    @Test fun longPressDragsUntilLift() = runTest {
-        val pad = gesture()
-        pad.down(180f,200)
-        advanceTimeBy(1999)
-        assertEquals(emptyList<PadAction>(),actions)
-        advanceTimeBy(1)
-        runCurrent()
-        assertEquals(listOf(PadAction.Drag),actions)
+        assertEquals(false,pad.move(2f))
+        assertEquals(true,pad.move(2.1f))
         assertEquals(true,pad.move(.25f))
-        assertEquals(true,pad.move(1f))
         pad.up()
         advanceUntilIdle()
-        assertEquals(listOf(PadAction.Drag,PadAction.Release),actions)
+        assertEquals(emptyList<PadAction>(),actions)
     }
 
-    @Test fun slightWobbleDoesNotRestartHoldOrMovePointer() = runTest {
+    @Test fun holdingEitherHalfBeforeMovingNeverStartsDrag() = runTest {
         val pad = gesture()
-        pad.down(20f,200)
-        for (distance in listOf(2f,4f,1f,6f,3f,5.5f)) {
-            advanceTimeBy(300)
-            assertEquals(false,pad.move(distance))
+        for (x in listOf(20f,180f)) {
+            pad.down(x,200)
+            advanceTimeBy(2500)
+            assertEquals(true,pad.move(3f))
+            pad.up()
         }
+        advanceUntilIdle()
         assertEquals(emptyList<PadAction>(),actions)
-        advanceTimeBy(200)
-        runCurrent()
-        assertEquals(listOf(PadAction.Drag),actions)
-        pad.up()
-        assertEquals(listOf(PadAction.Drag,PadAction.Release),actions)
     }
 
-    @Test fun cancellationDropsClicksAndReleasesDragOnce() = runTest {
+    @Test fun cancellationDropsClick() = runTest {
         val pad = gesture()
         pad.down(20f,200)
         pad.cancel()
         pad.up()
         advanceUntilIdle()
         assertEquals(emptyList<PadAction>(),actions)
-        pad.down(20f,200)
-        advanceTimeBy(2050)
-        pad.cancel()
-        pad.cancel()
-        assertEquals(listOf(PadAction.Drag,PadAction.Release),actions)
     }
 }
