@@ -263,6 +263,8 @@ private fun Keycap(label: String,icon: ImageVector?,held: Boolean,mod: Modifier,
     }
 }
 
+private const val HOLD_HINT_DELAY = 120L
+
 private enum class PadHint(val label: String) {
     Hold("长按"), Move("移动"), Left("左键"), Right("右键"),
     Drag("拖拽"), Release("释放"), Up("上滚"), Down("下滚")
@@ -273,7 +275,7 @@ private fun PadStatus(hint: PadHint?,trail: MiniTrail) {
     var last by remember { mutableStateOf(PadHint.Move) }
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(hint) {
-        if (hint == PadHint.Hold) delay(120)
+        if (hint == PadHint.Hold) delay(HOLD_HINT_DELAY)
         if (hint != null) last = hint
         visible = hint != null
     }
@@ -282,8 +284,8 @@ private fun PadStatus(hint: PadHint?,trail: MiniTrail) {
         Box(Modifier.padding(6.dp).size(42.dp,30.dp).background(Color(0xb3222831),panelShape)
             .semantics { contentDescription = shown.label },contentAlignment = Alignment.Center) {
             if (shown == PadHint.Hold) {
-                val progress = remember { Animatable(.2f) }
-                LaunchedEffect(Unit) { progress.animateTo(1f,tween(DRAG_DELAY.toInt()-120,easing = LinearEasing)) }
+                val progress = remember { Animatable(HOLD_HINT_DELAY.toFloat()/DRAG_DELAY) }
+                LaunchedEffect(Unit) { progress.animateTo(1f,tween((DRAG_DELAY-HOLD_HINT_DELAY).toInt(),easing = LinearEasing)) }
                 CircularProgressIndicator(progress = { progress.value },modifier = Modifier.size(16.dp),
                     color = Color(0xff60cdff),trackColor = Color.White.copy(.36f),strokeWidth = 2.dp)
             } else if (shown == PadHint.Move || shown == PadHint.Drag) {
@@ -436,7 +438,6 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                         gesture.down(start.uptimeMillis)
                         val gain = p[Option.Speed]/10f
                         val accelerate = p.on(Option.Acceleration)
-                        val threshold = density*2
                         var speed = 0f
                         var direction = Offset.Zero
                         var moved = false
@@ -446,16 +447,18 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                                 val e = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
                                 if (e.isConsumed) break
                                 e.consume()
-                                val delta = e.position - if (moved) e.previousPosition else start.position
+                                // Never replay pre-drag jitter as the first movement of the held button.
+                                val relative = moved || gesture.dragging
+                                val delta = e.position - if (relative) e.previousPosition else start.position
                                 val distance = delta.getDistance()
-                                if (distance > (if (moved || gesture.dragging) 0f else threshold)) {
+                                if (gesture.move(distance/density)) {
                                     if (!moved) {
-                                        gesture.move()
+                                        if (gesture.dragging) trail.reset(e.previousPosition,e.previousUptimeMillis)
                                         hide?.cancel()
                                         if (!gesture.dragging) hint = PadHint.Move
                                     }
                                     trail.add(e.position,e.uptimeMillis)
-                                    val previousTime = if (moved) e.previousUptimeMillis else start.uptimeMillis
+                                    val previousTime = if (relative) e.previousUptimeMillis else start.uptimeMillis
                                     val dt = (e.uptimeMillis-previousTime).coerceAtLeast(1).toFloat()
                                     // Drop momentum on a correction. Smooth acceleration but brake immediately.
                                     if (accelerate) {

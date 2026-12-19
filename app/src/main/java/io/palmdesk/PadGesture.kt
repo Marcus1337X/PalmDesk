@@ -5,7 +5,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-internal const val DRAG_DELAY = 600L
+internal const val DRAG_DELAY = 2000L
+private const val HOLD_SLOP_DP = 6f
 internal const val DOUBLE_TAP_WINDOW = 200L
 
 internal enum class PadAction { Left, Right, Drag, Release }
@@ -35,11 +36,15 @@ internal class PadGesture(private val scope: CoroutineScope, private val send: (
         }
     }
 
-    fun move() {
-        if (moving) return
+    // Measure displacement from finger-down, not cumulative travel while trembling.
+    fun move(distanceDp: Float): Boolean {
+        if (distanceDp <= 0f) return false
+        if (moving || dragging) return true
+        if (distanceDp <= HOLD_SLOP_DP) return false
         moving = true
         hold?.cancel()
-        if (second && !dragging) send(PadAction.Left)
+        if (second) send(PadAction.Left)
+        return true
     }
 
     fun up(time: Long) {
