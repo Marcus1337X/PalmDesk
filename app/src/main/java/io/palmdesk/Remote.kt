@@ -482,10 +482,14 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,pulse: 
                                     hideSoon()
                                 }
                                 if (moved && dt < 80 && !s.limitedNetwork) fling = scope.launch {
-                                    var previous = e.uptimeMillis
-                                    while (abs(velocity) > .06f*density && !s.limitedNetwork) {
+                                    val lifted = e.uptimeMillis
+                                    var previous = lifted
+                                    while (abs(velocity) > .06f*density) {
                                         val now = withFrameMillis { it }
                                         if (now <= previous) continue
+                                        // Do not replay missed fling frames or scroll ahead of a stalled desktop.
+                                        if (s.limitedNetwork || now-previous >= 80 ||
+                                            now-maxOf(lifted,s.lastPaintMs) >= 120) break
                                         val decay = .88f.pow((now-previous)/16f)
                                         // Integrate the same decay curve at any refresh rate.
                                         scroll(velocity*16f*(1f-decay)/(1f-.88f))

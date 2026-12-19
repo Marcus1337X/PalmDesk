@@ -32,6 +32,8 @@ class Session(private val app: Application) {
     @Volatile var desktop: DesktopView? = null
     @Volatile var frame: Bitmap? = null
         private set
+    @Volatile internal var lastPaintMs = 0L
+        private set
     @Volatile var cursor = Offset.Zero
         private set
     @Volatile var shape: Pointer? = null
@@ -191,24 +193,32 @@ class Session(private val app: Application) {
         trust = null
     }
     fun resize(w: Int, h: Int) {
+        // GFX ResetGraphics can repeat the same size. FreeRDP keeps its primary
+        // buffer in that case, so preserve our pixels and cursor as well.
+        val current = frame
+        if (current != null && current.width == w && current.height == h) return
         frame = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
         cursor = Offset(w/2f,h/2f)
         desktop?.requestRedraw()
+        desktop?.requestPointerRedraw()
     }
     fun paint(i: Long, x: Int, y: Int, w: Int, h: Int) {
         val b = frame ?: return
-        if (Rdp.freerdp_update_graphics(i,b,x,y,w,h)) desktop?.requestRedraw()
+        if (Rdp.freerdp_update_graphics(i,b,x,y,w,h)) {
+            lastPaintMs = SystemClock.uptimeMillis()
+            desktop?.requestRedraw()
+        }
     }
     fun pointer(pixels: IntArray?, w: Int, h: Int, x: Int, y: Int) {
         if (pixels == null || w <= 0 || h <= 0) return
         shape = Pointer(Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888),x,y)
         hidden = false
-        desktop?.requestRedraw()
+        desktop?.requestPointerRedraw()
     }
     fun hidePointer(hide: Boolean) {
         hidden = hide
         shape = null
-        desktop?.requestRedraw()
+        desktop?.requestPointerRedraw()
     }
     fun connected() {
         main.post {
@@ -282,6 +292,7 @@ class Session(private val app: Application) {
         }
         inputWarning = false
         frame = null
+        lastPaintMs = 0L
         shape = null
         hidden = false
         ctrl = false
@@ -306,7 +317,7 @@ class Session(private val app: Application) {
     }
     fun foreground(value: Boolean) {
         foreground = value
-        if (!value) release() else desktop?.invalidate()
+        if (!value) release() else desktop?.redrawAll()
     }
     private fun updateReconnectGate() {
         // FreeRDP waits here before counting an attempt. Disconnect wakes the same event.
@@ -342,7 +353,7 @@ class Session(private val app: Application) {
         val next = Offset(to.x.coerceIn(0f,b.width-1f),to.y.coerceIn(0f,b.height-1f))
         if (next == previous) return
         cursor = next
-        desktop?.invalidate()
+        desktop?.cursorMoved()
         if (next.x.toInt() != previous.x.toInt() || next.y.toInt() != previous.y.toInt()) {
             pointerPacer.move()
         }

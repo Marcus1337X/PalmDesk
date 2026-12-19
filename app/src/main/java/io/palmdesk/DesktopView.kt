@@ -5,21 +5,32 @@ import android.graphics.*
 import android.text.InputType
 import android.view.*
 import android.view.inputmethod.*
+import android.widget.FrameLayout
 import androidx.compose.ui.geometry.Offset
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 
-class DesktopView(context: Context, private val session: Session) : View(context) {
+class DesktopView(context: Context, private val session: Session) : FrameLayout(context) {
     private val brush = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val arrow = Path().apply {
         lineTo(0f,23f); lineTo(6f,17f); lineTo(11f,27f); lineTo(15f,25f)
         lineTo(10f,15f); lineTo(19f,15f); close()
     }
     private val transform = Matrix()
+    private var displayScale = 1f
+    private val pointerXY = FloatArray(2)
+    private val imageLayer = object : View(context) {
+        override fun onDraw(canvas: Canvas) = drawDesktop(canvas)
+    }
+    private val pointerLayer = object : View(context) {
+        override fun onDraw(canvas: Canvas) = drawPointer(canvas)
+    }
     private var zoom = 100
     private var baseHeight = 0
     private val ime = context.getSystemService(InputMethodManager::class.java)
     init {
+        addView(imageLayer,LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT)
+        addView(pointerLayer,LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT)
         isFocusableInTouchMode = true
         setBackgroundColor(Color.BLACK)
         isClickable = true
@@ -28,7 +39,7 @@ class DesktopView(context: Context, private val session: Session) : View(context
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         session.desktop = this
-        invalidate()
+        redrawAll()
     }
     override fun onDetachedFromWindow() {
         if (session.desktop === this) session.desktop = null
@@ -36,20 +47,34 @@ class DesktopView(context: Context, private val session: Session) : View(context
     }
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) invalidate()
+        if (visibility == VISIBLE) redrawAll()
+    }
+    fun redrawAll() {
+        imageLayer.invalidate()
+        pointerLayer.invalidate()
+    }
+    fun cursorMoved() {
+        // The viewport can follow the pointer when zoomed in or cropped by the IME.
+        if (zoom > 100 || baseHeight > height) imageLayer.invalidate()
+        pointerLayer.invalidate()
+    }
+    fun requestPointerRedraw() {
+        pointerLayer.postInvalidateOnAnimation()
     }
     // FreeRDP may deliver several dirty rectangles before the next display frame.
     fun requestRedraw() {
-        if (!redrawPending.getAndSet(true)) postInvalidateOnAnimation()
+        if (!redrawPending.getAndSet(true)) imageLayer.postInvalidateOnAnimation()
     }
     fun refresh(percent: Int, hardware: Boolean, keyboard: Boolean) {
         val layer = if (hardware) LAYER_TYPE_NONE else LAYER_TYPE_SOFTWARE
-        if (layerType != layer) setLayerType(layer,null)
+        val nextHeight = if (!keyboard && height > 0) height else baseHeight
+        if (zoom == percent && baseHeight == nextHeight && imageLayer.layerType == layer) return
+        if (imageLayer.layerType != layer) imageLayer.setLayerType(layer,null)
         zoom = percent
-        if (!keyboard && height > 0) baseHeight = height
-        invalidate()
+        baseHeight = nextHeight
+        redrawAll()
     }
-    override fun onDraw(canvas: Canvas) {
+    private fun drawDesktop(canvas: Canvas) {
         redrawPending.set(false)
         val frame = session.frame ?: return
         val pos = session.cursor
@@ -62,13 +87,20 @@ class DesktopView(context: Context, private val session: Session) : View(context
         val top = origin(height,frame.height,pos.y)
         transform.setScale(scale,scale)
         transform.postTranslate(left,top)
+        displayScale = scale
         canvas.drawBitmap(frame,transform,brush)
-        if (!session.hidden) {
+    }
+    private fun drawPointer(canvas: Canvas) {
+        if (!session.hidden && session.frame != null) {
+            val pos = session.cursor
+            pointerXY[0] = pos.x
+            pointerXY[1] = pos.y
+            transform.mapPoints(pointerXY)
             canvas.save()
-            canvas.translate(left+pos.x*scale,top+pos.y*scale)
+            canvas.translate(pointerXY[0],pointerXY[1])
             val shape = session.shape
             if (shape != null) {
-                canvas.scale(scale,scale)
+                canvas.scale(displayScale,displayScale)
                 canvas.drawBitmap(shape.bitmap,-shape.x.toFloat(),-shape.y.toFloat(),brush)
             } else {
                 val factor = resources.displayMetrics.density*.65f
