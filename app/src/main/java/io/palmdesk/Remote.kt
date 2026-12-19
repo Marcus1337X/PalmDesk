@@ -14,6 +14,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,6 +23,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -276,32 +279,39 @@ private fun PadStatus(hint: PadHint?,trail: MiniTrail) {
     }
     AnimatedVisibility(visible = visible,enter = fadeIn(tween(90)),exit = fadeOut(tween(150))) {
         val shown = last
-        Row(Modifier.padding(6.dp).background(Color(0xb3222831),corner)
-            .padding(horizontal = 6.dp,vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.padding(6.dp).size(42.dp,30.dp).background(Color(0xb3222831),panelShape)
+            .semantics { contentDescription = shown.label },contentAlignment = Alignment.Center) {
             if (shown == PadHint.Hold) {
                 val progress = remember { Animatable(.2f) }
                 LaunchedEffect(Unit) { progress.animateTo(1f,tween(DRAG_DELAY.toInt()-120,easing = LinearEasing)) }
                 CircularProgressIndicator(progress = { progress.value },modifier = Modifier.size(16.dp),
                     color = Color(0xff60cdff),trackColor = Color.White.copy(.36f),strokeWidth = 2.dp)
             } else if (shown == PadHint.Move || shown == PadHint.Drag) {
-                Canvas(Modifier.size(30.dp,20.dp).clipToBounds()) {
+                Canvas(Modifier.size(36.dp,24.dp).clipToBounds()) {
                     trail.draw(this,shown == PadHint.Drag)
                 }
+                if (shown == PadHint.Drag) {
+                    Icon(Glyph.LockFilled,null,Modifier.size(16.dp),Color(0xff60cdff))
+                }
             } else if (shown == PadHint.Left || shown == PadHint.Right) {
-                Canvas(Modifier.size(14.dp,18.dp)) {
-                    val line = 1.3.dp.toPx()
-                    drawRoundRect(Color.White,cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()),
+                Canvas(Modifier.size(16.dp,21.dp)) {
+                    val r = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx())
+                    val line = 1.2.dp.toPx()
+                    val left = shown == PadHint.Left
+                    val x = if (left) 0f else center.x
+                    clipRect(
+                        left = x, right = x + center.x, bottom = size.height*.46f
+                    ) { drawRoundRect(Color(0xff60cdff),cornerRadius = r) }
+                    drawRoundRect(Color.White,cornerRadius = r,
                         style = androidx.compose.ui.graphics.drawscope.Stroke(line))
-                    val x = if (shown == PadHint.Left) size.width*.27f else size.width*.73f
-                    drawLine(Color(0xff60cdff),Offset(x,3.dp.toPx()),Offset(x,7.dp.toPx()),
-                        3.dp.toPx(),StrokeCap.Round)
+                    val y = size.height*.46f
+                    drawLine(Color.White,Offset(0f,y),Offset(size.width,y),line)
+                    drawLine(Color.White,Offset(center.x,0f),Offset(center.x,y),line)
                 }
             } else {
                 val icon = if (shown == PadHint.Release) Glyph.Check else Glyph.ExpandMore
                 Icon(icon,null,Modifier.size(16.dp).rotate(if (shown == PadHint.Up) 180f else 0f),Color.White)
             }
-            if (shown != PadHint.Move) Text(shown.label,color = Color.White,fontSize = 12.sp,lineHeight = 16.sp,maxLines = 1)
         }
     }
 }

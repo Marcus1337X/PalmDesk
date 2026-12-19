@@ -5,7 +5,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
 // Draw only inside the top-left indicator. Keep the newest point centered.
@@ -35,7 +34,6 @@ internal class MiniTrail {
             drawLine(ink.copy(alpha = (i+1f)/points.size),start,end,2.dp.toPx(),StrokeCap.Round)
             end = start
         }
-        if (drag) drawCircle(ink,6.dp.toPx(),style = Stroke(1.4.dp.toPx()))
-        drawCircle(ink,3.dp.toPx())
+        if (!drag) drawCircle(ink,3.dp.toPx())
     }
 }
