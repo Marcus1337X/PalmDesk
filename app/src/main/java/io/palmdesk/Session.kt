@@ -5,8 +5,10 @@ import android.content.*
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
@@ -37,6 +39,15 @@ class Session(private val app: Application) {
     @Volatile var hidden = false
         private set
     private var drag = false
+    private val pointerPacer = PointerPacer(scope,SystemClock::uptimeMillis) { mouse(0x800) }
+    internal val limitedNetwork get() = pointerPacer.limited
+
+    internal fun networkQuality(i: Long, baseMs: Int, averageMs: Int, kbps: Int) {
+        main.post {
+            if (i == handle && phase != Phase.Closing) pointerPacer.sample(baseMs,averageMs,kbps)
+        }
+    }
+
     var ctrl by mutableStateOf(false)
     var alt by mutableStateOf(false)
     @Volatile var handle = 0L
@@ -59,6 +70,7 @@ class Session(private val app: Application) {
         override fun onLost(network: Network) {
             if (network != defaultNetwork) return
             defaultNetwork = null
+            pointerPacer.reset()
             updateReconnectGate()
         }
     }
@@ -99,6 +111,10 @@ class Session(private val app: Application) {
         val h = if (custom) p[Option.Height] else size.height.coerceIn(200,8192)
         val host = if (':' in d.host) "[${d.host}]" else d.host
         sharing = p.on(Option.Clipboard)
+        // These desktop effects are negotiated once, before server measurements arrive.
+        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        val constrained = caps != null && (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_CONGESTED) ||
+            caps.linkDownstreamBandwidthKbps in 1..LOW_BANDWIDTH_KBPS)
         val args = buildList {
             add("PalmDesk")
             add("/v:$host")
@@ -109,8 +125,13 @@ class Session(private val app: Application) {
             add("/size:${w}x$h")
             add("/bpp:32")
             add("/gdi:sw")
-            add("/rfx")
-            add("+window-drag")
+            // Explicit bpp/codec options bypass FreeRDP's automatic GFX selection.
+            add("/gfx:RFX,progressive,frame-ack:on")
+            if (constrained) {
+                add("-menu-anims")
+                add("-window-drag")
+                add("-wallpaper")
+            }
             add("/kbd:unicode")
             add("/log-level:ERROR")
             add("/timeout:20000")
@@ -207,6 +228,7 @@ class Session(private val app: Application) {
     fun reconnecting() {
         main.post {
             if (phase != Phase.Closing) {
+                pointerPacer.reset()
                 release()
                 phase = Phase.Retry
             }
@@ -245,6 +267,7 @@ class Session(private val app: Application) {
     }
     fun retry() { phase = if (password.isEmpty()) Phase.Login else Phase.Ready }
     private fun dispose() {
+        pointerPacer.reset()
         app.stopService(service)
         main.removeCallbacks(deadline)
         if (sharing) clipboard.removePrimaryClipChangedListener(listener)
@@ -310,6 +333,7 @@ class Session(private val app: Application) {
     fun wheel(up: Boolean) {
         // RDP wheel events use a signed nine-bit delta and zero coordinates.
         val delta = if (up) 120 else -120
+        pointerPacer.flush()
         mouse(0x0200 or (delta and 0x01ff),Offset.Zero)
     }
     fun move(to: Offset) {
@@ -320,21 +344,25 @@ class Session(private val app: Application) {
         cursor = next
         desktop?.invalidate()
         if (next.x.toInt() != previous.x.toInt() || next.y.toInt() != previous.y.toInt()) {
-            mouse(0x800)
+            pointerPacer.move()
         }
     }
     enum class MouseButton(val flag: Int) { Left(0x1000), Right(0x2000), Middle(0x4000) }
 
     fun click(key: MouseButton = MouseButton.Left) {
         if (drag) return
+        pointerPacer.flush()
         val button = key.flag
         mouse(button or 0x8000)
         mouse(button)
     }
     fun setDragging(down: Boolean) {
-        if (drag != down && mouse(if (down) 0x9000 else 0x1000)) drag = down
+        if (drag == down) return
+        pointerPacer.flush()
+        if (mouse(if (down) 0x9000 else 0x1000)) drag = down
     }
     fun key(vk: Int, down: Boolean) {
+        pointerPacer.flush()
         if (phase == Phase.Online) Rdp.freerdp_send_key_event(handle,vk,down)
     }
     fun tap(vk: Int) { key(vk,true); key(vk,false) }
@@ -348,6 +376,7 @@ class Session(private val app: Application) {
     }
     fun type(text: CharSequence) {
         if (phase != Phase.Online) return
+        pointerPacer.flush()
         val unicode = Rdp.freerdp_is_unicode_input_supported(handle)
         for (c in text) when {
             c == '\n' || c == '\r' -> tap(13)
@@ -364,6 +393,7 @@ class Session(private val app: Application) {
         }
     }
     fun release() {
+        pointerPacer.flush()
         setDragging(false)
         if (ctrl) key(0xA2,false)
         if (alt) key(0xA4,false)

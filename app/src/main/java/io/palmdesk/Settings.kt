@@ -22,8 +22,7 @@ import io.palmdesk.Option.*
 internal enum class PadDimension(val option: Option, val label: String,
                                  val bounds: ClosedFloatingPointRange<Float>, val unit: String) {
     PadSize(Pad,"触控板宽度",30f..70f,"%"),
-    ScrollWidth(WheelWidth,"滚轮宽度",32f..64f," dp"),
-    Spacing(WheelGap,"滚轮间隙",0f..24f," dp")
+    ScrollWidth(WheelWidth,"滚轮宽度",32f..64f," dp")
 }
 
 @Composable

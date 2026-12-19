@@ -87,8 +87,7 @@ fun Remote(model: DeskModel,p: Preferences) {
                 })
                 if (!keyboard) {
                     if (keyPanel) Keys(s,pulse,Modifier.align(Alignment.BottomCenter))
-                    else if (s.foreground) Touchpad(s,p,dimension(Option.Pad),dimension(Option.WheelWidth).dp,
-                        dimension(Option.WheelGap).dp,pulse)
+                    else if (s.foreground) Touchpad(s,p,dimension(Option.Pad),dimension(Option.WheelWidth).dp,pulse)
                     if (adjust) Surface(Modifier.align(Alignment.TopStart).padding(10.dp).widthIn(max = 380.dp),
                         shape = panelShape,border = BorderStroke(1.dp,palette.outlineVariant),shadowElevation = 4.dp) {
                         Row(Modifier.padding(start = 12.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -267,6 +266,9 @@ private enum class PadHint(val label: String) {
     Drag("拖拽"), Release("释放"), Middle("中键")
 }
 
+private val padStatusHeight = 30.dp
+private val padStatusGap = 6.dp
+
 @Composable
 private fun PadStatus(hint: PadHint?,trail: MiniTrail) {
     var last by remember { mutableStateOf(PadHint.Move) }
@@ -277,7 +279,7 @@ private fun PadStatus(hint: PadHint?,trail: MiniTrail) {
     }
     AnimatedVisibility(visible = visible,enter = fadeIn(tween(90)),exit = fadeOut(tween(150))) {
         val shown = last
-        Box(Modifier.padding(6.dp).size(42.dp,30.dp).background(Color(0xb3222831),panelShape)
+        Box(Modifier.size(42.dp,padStatusHeight).background(Color(0xb3222831),panelShape)
             .semantics { contentDescription = shown.label },contentAlignment = Alignment.Center) {
             if (shown == PadHint.Move || shown == PadHint.Drag) {
                 Canvas(Modifier.size(36.dp,24.dp).clipToBounds()) {
@@ -383,7 +385,7 @@ private fun WheelFace(key: PadKey,flash: () -> Float) {
 }
 
 @Composable
-private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp,pulse: () -> Unit) {
+private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,pulse: () -> Unit) {
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
     val trail = remember { MiniTrail() }
@@ -419,15 +421,12 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
     }
     DisposableEffect(gesture) { onDispose { gesture.cancel(); fling?.cancel(); hide?.cancel() } }
     BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp),contentAlignment = Alignment.BottomEnd) {
-        val available = (maxWidth-wheelWidth-gap).coerceAtLeast(0.dp)
-        val side = minOf((maxWidth+20.dp)*(width/100f),maxHeight,available)
+        val available = (maxWidth-wheelWidth).coerceAtLeast(0.dp)
+        val availableHeight = (maxHeight-padStatusHeight-padStatusGap).coerceAtLeast(0.dp)
+        val side = minOf((maxWidth+20.dp)*(width/100f),availableHeight,available)
         val radius = (side*.095f).coerceIn(16.dp,25.dp)
-        val joined = gap == 0.dp
-        val frame = if (joined) Modifier.clip(RoundedCornerShape(radius)).padDivider(wheelWidth) else Modifier
-        val wheelFrame = if (joined) Modifier else Modifier.clip(RoundedCornerShape(minOf(radius,wheelWidth*.45f)))
-        val padFrame = if (joined) Modifier else Modifier.clip(RoundedCornerShape(radius))
-        Row(frame,horizontalArrangement = Arrangement.spacedBy(gap),verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.size(wheelWidth,side).then(wheelFrame).clipToBounds()
+        Row(Modifier.clip(RoundedCornerShape(radius)).padDivider(wheelWidth)) {
+            Box(Modifier.size(wheelWidth,side).clipToBounds()
                 .background(Color.White.copy(.24f))
                 .pointerInput(s) {
                     awaitEachGesture {
@@ -482,9 +481,9 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                                     hint = PadHint.Middle
                                     hideSoon()
                                 }
-                                if (moved && dt < 80) fling = scope.launch {
+                                if (moved && dt < 80 && !s.limitedNetwork) fling = scope.launch {
                                     var previous = e.uptimeMillis
-                                    while (abs(velocity) > .06f*density) {
+                                    while (abs(velocity) > .06f*density && !s.limitedNetwork) {
                                         val now = withFrameMillis { it }
                                         if (now <= previous) continue
                                         val decay = .88f.pow((now-previous)/16f)
@@ -501,7 +500,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                 },contentAlignment = Alignment.Center) {
                 WheelFace(wheel) { flash.value }
             }
-            Box(Modifier.size(side).then(padFrame).clipToBounds().background(Color.White.copy(.20f))
+            Box(Modifier.size(side).clipToBounds().background(Color.White.copy(.20f))
                 .pointerInput(s,p) {
                     awaitEachGesture {
                         val start = awaitFirstDown()
@@ -565,13 +564,15 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,gap: Dp
                             }
                         }
                     }
-                },contentAlignment = Alignment.TopCenter) {
+                }) {
                 Row(Modifier.matchParentSize().padDivider()) {
                     PadHalf(left)
                     PadHalf(right)
                 }
-                PadStatus(hint,trail)
             }
+        }
+        Box(Modifier.width(side).padding(bottom = side+padStatusGap),contentAlignment = Alignment.Center) {
+            PadStatus(hint,trail)
         }
     }
 }

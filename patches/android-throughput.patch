@@ -1,0 +1,83 @@
+--- a/client/Android/Studio/freeRDPCore/src/main/cpp/android_freerdp.c
++++ b/client/Android/Studio/freeRDPCore/src/main/cpp/android_freerdp.c
+@@ -221,6 +221,17 @@
+ 	return TRUE;
+ }
+
++/* Forward only measurements supplied by the peer, without extra probe traffic. */
++static BOOL android_network_result(rdpAutoDetect* detect, RDP_TRANSPORT_TYPE transport,
++                                   UINT16 sequence, const rdpNetworkCharacteristicsResult* result)
++{
++	(void)transport;
++	(void)sequence;
++	freerdp_callback("OnNetworkQuality", "(JIII)V", (jlong)detect->context->instance,
++	                 (jint)result->baseRTT, (jint)result->averageRTT, (jint)result->bandwidth);
++	return TRUE;
++}
++
+ static BOOL android_pre_connect(freerdp* instance)
+ {
+ 	WINPR_ASSERT(instance);
+@@ -249,6 +260,7 @@
+ 		return FALSE;
+ 	}
+
++	instance->context->autodetect->NetworkCharacteristicsResult = android_network_result;
+ 	freerdp_callback("OnPreConnect", "(J)V", (jlong)instance);
+ 	return TRUE;
+ }
+@@ -673,6 +685,17 @@
+ 			break;
+ 		}
+
++		/* Send waiting input before decoding a burst, but still poll RDP on every wake.
++		 * The normal post-decode check also picks up events arriving during decode. */
++		if ((status == WAIT_OBJECT_0) && !freerdp_shall_disconnect_context(context) &&
++		    !android_check_handle(instance) &&
++		    (freerdp_get_last_error(context) != FREERDP_ERROR_CONNECT_TRANSPORT_FAILED))
++		{
++			WLog_ERR(TAG, "Failed to process pending Android input");
++			status = GetLastError();
++			break;
++		}
++
+ 		if (!freerdp_check_event_handles(context))
+ 		{
+ 			if (!client_auto_reconnect(instance))
+@@ -1098,9 +1121,33 @@
+
+ 	if (rc)
+ 	{
+-		rc = freerdp_image_copy(pixels, DstFormat, info.stride, x, y, width, height,
+-		                        gdi->primary_buffer, gdi->dstFormat, gdi->stride, x, y,
+-		                        &gdi->palette, FREERDP_FLIP_NONE);
++		/* EndPaint calls Java synchronously. Its damage list remains valid until
++		 * OnGraphicsUpdate returns. Avoid copying the space between distant updates. */
++		const HGDI_WND wnd = gdi->primary->hdc->hwnd;
++		const HGDI_RGN rects = wnd->cinvalid;
++		const INT32 count = wnd->ninvalid;
++		const INT64 area = (INT64)width * height;
++		INT64 dirty = 0;
++		for (INT32 i = 0; i < count && dirty <= area / 2; i++)
++			dirty += (INT64)rects[i].w * rects[i].h;
++
++		/* Prefer a single bulk copy for dense or overlapping damage. */
++		if (count > 1 && dirty <= area / 2 && area - dirty >= (INT64)count * 64)
++		{
++			for (INT32 i = 0; i < count && rc; i++)
++			{
++				const GDI_RGN* r = &rects[i];
++				rc = freerdp_image_copy(pixels, DstFormat, info.stride, r->x, r->y, r->w, r->h,
++				                        gdi->primary_buffer, gdi->dstFormat, gdi->stride, r->x, r->y,
++				                        &gdi->palette, FREERDP_FLIP_NONE);
++			}
++		}
++		else
++		{
++			rc = freerdp_image_copy(pixels, DstFormat, info.stride, x, y, width, height,
++			                        gdi->primary_buffer, gdi->dstFormat, gdi->stride, x, y,
++			                        &gdi->palette, FREERDP_FLIP_NONE);
++		}
+ 	}
+
+ 	if ((ret = AndroidBitmap_unlockPixels(env, bitmap)) < 0)

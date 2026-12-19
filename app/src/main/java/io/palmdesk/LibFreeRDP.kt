@@ -27,6 +27,9 @@ object LibFreeRDP {
 
     private fun current(i: Long) = active?.takeIf { it.handle == i }
     @JvmStatic fun OnPreConnect(i: Long) {}
+    @JvmStatic fun OnNetworkQuality(i: Long, baseMs: Int, averageMs: Int, kbps: Int) {
+        current(i)?.networkQuality(i,baseMs,averageMs,kbps)
+    }
     @JvmStatic fun OnDisconnecting(i: Long) { current(i)?.disconnecting() }
     @JvmStatic fun OnDisconnected(i: Long) { current(i)?.ended(i) }
     @JvmStatic fun OnConnectionFailure(i: Long) { current(i)?.ended(i) }
