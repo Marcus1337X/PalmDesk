@@ -5,5 +5,6 @@ local.properties
 *.keystore
 *.jks
 native/
-app/src/main/jniLibs/
-PalmDesk-Requirements/
+/PalmDesk/app/src/main/jniLibs/
+/docs/PalmDesk-Requirements/
+/docs/PalmDesk-Icons/

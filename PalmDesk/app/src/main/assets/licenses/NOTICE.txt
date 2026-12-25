@@ -6,8 +6,8 @@ Copyright 2010–2012 Marc-Andre Moreau
 Copyright 2011–2016 Thincast Technologies GmbH, Martin Fleisz, Armin Novak and Bernhard Miklautz
 PalmDesk enables WITH_RDPEUDP and limits parallel OpenSSL builds in the upstream CMake configuration.
 The Android JNI reconnect notifications and resource cleanup are modified by PalmDesk.
-Patch: https://github.com/Marcus1337X/PalmDesk/blob/main/patches/android-lifecycle.patch
-Patch: https://github.com/Marcus1337X/PalmDesk/blob/main/patches/android-reconnect.patch
+Patch: https://github.com/Marcus1337X/PalmDesk/blob/main/PalmDesk/patches/android-lifecycle.patch
+Patch: https://github.com/Marcus1337X/PalmDesk/blob/main/PalmDesk/patches/android-reconnect.patch
 
 OpenSSL 4.0.1 — Apache License 2.0
 Copyright 1998–2026 The OpenSSL Project Authors

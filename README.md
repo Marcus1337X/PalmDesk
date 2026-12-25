@@ -26,13 +26,13 @@
 
 ## 构建
 
-使用 Linux、JDK 17、Android SDK 35、Android NDK、CMake、Ninja、Git 和 Perl。设置 ANDROID_HOME 和 ANDROID_NDK_HOME 后在仓库根目录执行以下命令。
+使用 Linux、JDK 17、Android SDK 35、Android NDK、CMake、Ninja、Git 和 Perl。设置 ANDROID_HOME 和 ANDROID_NDK_HOME 后，进入仓库中的 [PalmDesk](PalmDesk/) 工程目录执行以下命令。
 
 ```sh
 bash native.sh
 ./gradlew :app:assembleRelease
 ```
 
-原生构建脚本会下载固定版本的 FreeRDP 和其依赖，并应用 `patches/` 下的重连、资源释放和图形输入补丁。原生脚本或补丁变更后需要重新运行第一条命令。仅修改 Kotlin 代码时只需运行第二条命令。Release 构建启用 R8 代码优化和混淆，产物为 `app/build/outputs/apk/release/app-release-unsigned.apk`。CI 仅生成未签名安装包。发布时在本机使用专用密钥通过 `apksigner` 签名并验证，随后覆盖 `debug/PalmDesk.apk`。
+原生构建脚本会下载固定版本的 FreeRDP 和其依赖，并应用 `patches/` 下的重连、资源释放和图形输入补丁。原生脚本或补丁变更后需要重新运行第一条命令。仅修改 Kotlin 代码时只需运行第二条命令。Release 构建启用 R8 代码优化和混淆，产物为 `app/build/outputs/apk/release/app-release-unsigned.apk`。CI 仅生成未签名安装包。发布时在本机使用专用密钥通过 `apksigner` 签名并验证，随后覆盖仓库根目录下的 `debug/PalmDesk.apk`。
 
-设备信息保存在 Room 中，凭据使用 Android Keystore 保护的 AES-GCM 密钥加密，应用偏好使用 DataStore。协议层复用 [FreeRDP Android JNI](https://github.com/FreeRDP/FreeRDP/tree/3.34.2/client/Android)，许可证见 [licenses](app/src/main/assets/licenses)。
+设备信息保存在 Room 中，凭据使用 Android Keystore 保护的 AES-GCM 密钥加密，应用偏好使用 DataStore。协议层复用 [FreeRDP Android JNI](https://github.com/FreeRDP/FreeRDP/tree/3.34.2/client/Android)，许可证见 [licenses](PalmDesk/app/src/main/assets/licenses)。
