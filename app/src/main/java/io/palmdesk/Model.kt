@@ -66,7 +66,7 @@ private val Context.settings by preferencesDataStore("settings")
 enum class Option(val initial: Int = 0) {
     Theme, ScreenPrivacy(1), Awake(1), Udp, Haptic(1), Rotation, Custom, Width(1280), Height(960), Scale(100),
     Hardware(1), Pad(59), WheelWidth(40), Speed(10), Acceleration(1),
-    Clipboard(1), Audio, Mic, NotificationAsked;
+    Clipboard(1), FileTransfer, Audio, Mic, NotificationAsked;
     val key = intPreferencesKey(name)
 }
 operator fun Preferences.get(o: Option) = this[o.key] ?: o.initial

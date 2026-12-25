@@ -126,6 +126,10 @@ fun Settings(m: DeskModel,p: Preferences) {
             toggle(Acceleration,"指针加速")
         }
         Group(Glyph.VolumeUp,"设备与音频重定向") {
+            toggle(FileTransfer,"文件传输")
+            Text("开启后，新连接的电脑可读写同一个 PalmDesk 共享目录。请仅连接可信电脑。",fontSize = 13.sp,
+                color = palette.onSurfaceVariant,modifier = Modifier.padding(bottom = 12.dp))
+            divider()
             toggle(Option.Clipboard,"共享剪贴板")
             divider()
             choice(Audio,"声音","不播放","在手机播放","在远程电脑播放")
