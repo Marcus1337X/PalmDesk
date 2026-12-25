@@ -123,12 +123,12 @@ internal fun TransferPanel(model: DeskModel,p: Preferences,redirected: Boolean?,
         observer.startWatching()
         onDispose { observer.stopWatching() }
     }
-    ModalBottomSheet(onDismissRequest = { if (!busy) close() },
+    ModalBottomSheet(modifier = Modifier.fillMaxHeight(0.5f),onDismissRequest = { if (!busy) close() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,confirmValueChange = {
             it != SheetValue.Hidden || !busy
         }),containerColor = palette.surfaceContainerLow,shape = sheetShape) {
-        LazyColumn(Modifier.fillMaxWidth().weight(1f,fill = false),
-            contentPadding = PaddingValues(16.dp,0.dp,16.dp,24.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(16.dp,0.dp,16.dp,8.dp)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (dir != root) IconButton({ dir = dir.parentFile!! },enabled = !busy) {
@@ -136,31 +136,10 @@ internal fun TransferPanel(model: DeskModel,p: Preferences,redirected: Boolean?,
                     }
                     Text(if (dir == root) "文件传输" else dir.name,Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge,maxLines = 1,overflow = TextOverflow.Ellipsis)
-                    TextButton({ pick.launch(arrayOf("*/*")) },enabled = !busy) {
-                        Icon(Glyph.Add,null,Modifier.size(18.dp))
-                        Text(" 添加文件")
-                    }
+                    if (selected.isEmpty()) TextButton({ revision++ }) { Text("刷新") }
                 }
-                if (redirected != true) SwitchRow("文件传输",enabled) {
+                if (redirected != true) SwitchRow("共享给电脑（下次连接生效）",enabled) {
                     model.set(Option.FileTransfer,if (it) 1 else 0)
-                }
-                val status = when {
-                    redirected == true -> "已请求共享 · 在电脑的“此电脑”中打开 PalmDesk，需远端允许。"
-                    enabled -> "下次连接生效，所有连接的电脑都可读写此目录。"
-                    else -> "仅保存在手机。开启后，所有新连接的电脑都可读写此目录。"
-                }
-                Text(status,Modifier.padding(vertical = 6.dp),fontSize = 13.sp,color = palette.onSurfaceVariant)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (selected.isEmpty()) {
-                        val bytes = entries.sumOf { it.size }
-                        Text("${entries.size} 个项目 · ${Formatter.formatFileSize(ctx,bytes)}",Modifier.weight(1f),fontSize = 13.sp)
-                        TextButton({ revision++ }) { Text("刷新") }
-                    } else {
-                        Text("已选 ${selected.size}",Modifier.weight(1f))
-                        TextButton({ ctx.sendFiles(selected.toList(),false) },enabled = !busy) { Text("分享") }
-                        TextButton({ delete = selected.toList() },enabled = !busy) { Text("删除") }
-                        IconButton({ selected = emptySet() }) { Icon(Glyph.Clear,"取消选择") }
-                    }
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else HorizontalDivider(thickness = Dp.Hairline)
@@ -206,6 +185,25 @@ internal fun TransferPanel(model: DeskModel,p: Preferences,redirected: Boolean?,
                     }
                 }
                 HorizontalDivider(thickness = Dp.Hairline)
+            }
+        }
+        HorizontalDivider(thickness = Dp.Hairline)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp,vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (selected.isEmpty()) {
+                val bytes = entries.sumOf { it.size }
+                Text("${entries.size} 个项目 · ${Formatter.formatFileSize(ctx,bytes)}",
+                    Modifier.weight(1f),fontSize = 13.sp,color = palette.onSurfaceVariant)
+                Button({ pick.launch(arrayOf("*/*")) },enabled = !busy,shape = corner) {
+                    Icon(Glyph.Add,null,Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("添加文件")
+                }
+            } else {
+                Text("已选 ${selected.size}",Modifier.weight(1f))
+                TextButton({ ctx.sendFiles(selected.toList(),false) },enabled = !busy) { Text("分享") }
+                TextButton({ delete = selected.toList() },enabled = !busy) { Text("删除") }
+                IconButton({ selected = emptySet() }) { Icon(Glyph.Clear,"取消选择") }
             }
         }
     }
