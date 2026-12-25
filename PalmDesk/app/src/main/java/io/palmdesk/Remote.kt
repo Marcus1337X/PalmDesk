@@ -255,7 +255,7 @@ private fun Keycap(label: String,icon: ImageVector?,held: Boolean,mod: Modifier,
                 val down = awaitFirstDown(requireUnconsumed = false)
                 down.consume()
                 triggered = false
-                val timer = launch {
+                val timer = scope.launch {
                     delay(3000)
                     triggered = true
                     feedback.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
