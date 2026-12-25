@@ -1,0 +1,32 @@
+--- a/channels/drive/client/drive_file.c
++++ b/channels/drive/client/drive_file.c
+@@ -420,10 +420,11 @@
+ 	DEBUG_WSTR("Read file %s", file->fullpath);
+ 
+-	DWORD sizeHigh = 0;
+-	const DWORD sizeLow = GetFileSize(file->file_handle, &sizeHigh);
+-	if ((sizeLow == INVALID_FILE_SIZE) && (GetLastError() != ERROR_SUCCESS))
+-		return FALSE;
+-
+-	const UINT64 size64 = 1ull * sizeLow + ((1ull * sizeHigh) << 32);
++	/* WinPR's GetFileSize seeks to EOF and back for every block. The seek
++	 * above already flushed pending writes, so query the open descriptor. */
++	BY_HANDLE_FILE_INFORMATION info = WINPR_C_ARRAY_INIT;
++	if (!GetFileInformationByHandle(file->file_handle, &info))
++		return FALSE;
++
++	const UINT64 size64 = info.nFileSizeLow | ((UINT64)info.nFileSizeHigh << 32);
+ 	const UINT64 remain = (Offset < size64) ? (size64 - Offset) : 0;
+ 	if (remain < size)
+--- a/channels/rdpdr/client/rdpdr_main.c
++++ b/channels/rdpdr/client/rdpdr_main.c
+@@ -2128,5 +2128,8 @@
+ 			Stream_Release(rdpdr->data_in);
+ 
+-		rdpdr->data_in = StreamPool_Take(rdpdr->pool, dataLength);
++		/* Reserve a typical drive write plus its header, with a bounded
++		 * initial allocation even when the peer advertises a large PDU. */
++		const UINT32 reserve = MIN(totalLength, 64U * 1024U + 56U);
++		rdpdr->data_in = StreamPool_Take(rdpdr->pool, MAX(dataLength, reserve));
+ 
+ 		if (!rdpdr->data_in)

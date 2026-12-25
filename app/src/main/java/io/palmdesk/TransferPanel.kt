@@ -27,6 +27,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 
 private fun Context.sendFiles(files: List<File>,open: Boolean) {
     val uris = ArrayList(files.map { FileProvider.getUriForFile(this,"$packageName.transfer",it) })
@@ -49,7 +50,7 @@ internal fun TransferPanel(model: DeskModel,p: Preferences,redirected: Boolean?,
     val scope = rememberCoroutineScope()
     val root = remember { File(ctx.filesDir,"transfer") }
     var dir by remember { mutableStateOf(root) }
-    var revision by remember { mutableIntStateOf(0) }
+    val refresh = remember(dir) { Channel<Unit>(Channel.CONFLATED) }
     var busy by remember { mutableStateOf(false) }
     var entries by remember(dir) { mutableStateOf(emptyList<SharedItem>()) }
     var selected by remember(dir) { mutableStateOf(emptySet<File>()) }
@@ -82,7 +83,7 @@ internal fun TransferPanel(model: DeskModel,p: Preferences,redirected: Boolean?,
                 notice("没有文件访问权限")
             } finally {
                 busy = false
-                revision++
+                refresh.trySend(Unit)
             }
         }
     }
@@ -99,111 +100,124 @@ internal fun TransferPanel(model: DeskModel,p: Preferences,redirected: Boolean?,
             ctx.contentResolver.exportFile(file,uri)
         }
     }
-    LaunchedEffect(dir,revision) {
+    LaunchedEffect(dir) {
         val current = dir
-        try {
-            entries = withContext(Dispatchers.IO) {
-                ctx.transferFolder()
-                current.entriesForTransfer()
-            }
-            selected = selected.intersect(entries.map { it.file }.toSet())
-            error = null
-        } catch (e: IOException) {
-            entries = emptyList()
-            error = e.message
-            if (current != root) dir = root
-        }
-    }
-    DisposableEffect(dir) {
-        val observer = object : FileObserver(dir,FileObserver.CLOSE_WRITE or FileObserver.CREATE or
+        val observer = object : FileObserver(current,FileObserver.CLOSE_WRITE or FileObserver.CREATE or
             FileObserver.DELETE or FileObserver.MOVED_FROM or FileObserver.MOVED_TO or
             FileObserver.DELETE_SELF or FileObserver.MOVE_SELF) {
-            override fun onEvent(event: Int,path: String?) { scope.launch { revision++ } }
+            override fun onEvent(event: Int,path: String?) { refresh.trySend(Unit) }
         }
-        observer.startWatching()
-        onDispose { observer.stopWatching() }
+        try {
+            refresh.trySend(Unit)
+            var watching = false
+            for (request in refresh) {
+                try {
+                    val updated = withContext(Dispatchers.IO) {
+                        if (!watching) {
+                            ctx.transferFolder()
+                            observer.startWatching()
+                            watching = true
+                        }
+                        current.entriesForTransfer()
+                    }
+                    entries = updated
+                    if (selected.isNotEmpty()) selected = selected.intersect(updated.map { it.file }.toSet())
+                    error = null
+                } catch (e: IOException) {
+                    entries = emptyList()
+                    error = e.message
+                    if (current != root) dir = root
+                }
+            }
+        } finally {
+            observer.stopWatching()
+            refresh.close()
+        }
     }
-    ModalBottomSheet(modifier = Modifier.fillMaxHeight(0.5f),onDismissRequest = { if (!busy) close() },
+    ModalBottomSheet(onDismissRequest = { if (!busy) close() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,confirmValueChange = {
             it != SheetValue.Hidden || !busy
         }),containerColor = palette.surfaceContainerLow,shape = sheetShape) {
-        LazyColumn(Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(16.dp,0.dp,16.dp,8.dp)) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (dir != root) IconButton({ dir = dir.parentFile!! },enabled = !busy) {
-                        Icon(Glyph.Back,"返回上级")
-                    }
-                    Text(if (dir == root) "文件传输" else dir.name,Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge,maxLines = 1,overflow = TextOverflow.Ellipsis)
-                    if (selected.isEmpty()) TextButton({ revision++ }) { Text("刷新") }
-                }
-                if (redirected != true) SwitchRow("共享给电脑（下次连接生效）",enabled) {
-                    model.set(Option.FileTransfer,if (it) 1 else 0)
-                }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else HorizontalDivider(thickness = Dp.Hairline)
-                if (entries.isEmpty()) Text(error ?: "暂无文件",Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                    color = palette.onSurfaceVariant)
-            }
-            items(entries,key = { it.file.absolutePath }) { item ->
-                val file = item.file
-                var menu by remember { mutableStateOf(false) }
-                fun toggle() { selected = if (file in selected) selected - file else selected + file }
-                Row(Modifier.fillMaxWidth().combinedClickable(enabled = !busy,
-                    onLongClick = { if (!item.folder) toggle() },
-                    onClick = {
-                        when {
-                            item.folder -> dir = file
-                            selected.isNotEmpty() -> toggle()
-                            else -> ctx.sendFiles(listOf(file),true)
+        // Keep full window constraints for the sheet's bottom anchor.
+        Column(Modifier.fillMaxHeight(0.34f)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(16.dp,0.dp,16.dp,8.dp)) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (dir != root) IconButton({ dir = dir.parentFile!! },enabled = !busy) {
+                            Icon(Glyph.Back,"返回上级")
                         }
-                    }).heightIn(min = 58.dp).padding(start = 6.dp),verticalAlignment = Alignment.CenterVertically) {
-                    Icon(when {
-                        file in selected -> Glyph.Check
-                        item.folder -> Glyph.Folder
-                        else -> Glyph.Document
-                    },null,Modifier.size(24.dp),palette.primary)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(file.name,maxLines = 1,overflow = TextOverflow.Ellipsis)
-                        if (!item.folder) Detail(Formatter.formatFileSize(ctx,item.size))
+                        Text(if (dir == root) "文件传输" else dir.name,Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleLarge,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                        if (selected.isEmpty()) TextButton({ refresh.trySend(Unit) }) { Text("刷新") }
                     }
-                    Box {
-                        IconButton({ menu = true },enabled = !busy) { Icon(Glyph.More,"文件操作") }
-                        DropdownMenu(menu,{ menu = false }) {
-                            if (!item.folder) {
-                                DropdownMenuItem({ Text("保存到手机") },{
-                                    menu = false
-                                    save = file
-                                    export.launch(file.name)
-                                })
-                                DropdownMenuItem({ Text("分享") },{ menu = false; ctx.sendFiles(listOf(file),false) })
+                    if (redirected != true) SwitchRow("共享给电脑（下次连接生效）",enabled) {
+                        model.set(Option.FileTransfer,if (it) 1 else 0)
+                    }
+                    HorizontalDivider(thickness = Dp.Hairline)
+                    if (entries.isEmpty()) Text(error ?: "暂无文件",Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                        color = palette.onSurfaceVariant)
+                }
+                items(entries,key = { it.file.absolutePath }) { item ->
+                    val file = item.file
+                    var menu by remember { mutableStateOf(false) }
+                    fun toggle() { selected = if (file in selected) selected - file else selected + file }
+                    Row(Modifier.fillMaxWidth().combinedClickable(enabled = !busy,
+                        onLongClick = { if (!item.folder) toggle() },
+                        onClick = {
+                            when {
+                                item.folder -> dir = file
+                                selected.isNotEmpty() -> toggle()
+                                else -> ctx.sendFiles(listOf(file),true)
                             }
-                            DropdownMenuItem({ Text("重命名") },{ menu = false; rename = file })
-                            DropdownMenuItem({ Text("删除",color = palette.error) },{ menu = false; delete = listOf(file) })
+                        }).heightIn(min = 58.dp).padding(start = 6.dp),verticalAlignment = Alignment.CenterVertically) {
+                        Icon(when {
+                            file in selected -> Glyph.Check
+                            item.folder -> Glyph.Folder
+                            else -> Glyph.Document
+                        },null,Modifier.size(24.dp),palette.primary)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(file.name,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                            if (!item.folder) Detail(Formatter.formatFileSize(ctx,item.size))
+                        }
+                        Box {
+                            IconButton({ menu = true },enabled = !busy) { Icon(Glyph.More,"文件操作") }
+                            DropdownMenu(menu,{ menu = false }) {
+                                if (!item.folder) {
+                                    DropdownMenuItem({ Text("保存到手机") },{
+                                        menu = false
+                                        save = file
+                                        export.launch(file.name)
+                                    })
+                                    DropdownMenuItem({ Text("分享") },{ menu = false; ctx.sendFiles(listOf(file),false) })
+                                }
+                                DropdownMenuItem({ Text("重命名") },{ menu = false; rename = file })
+                                DropdownMenuItem({ Text("删除",color = palette.error) },{ menu = false; delete = listOf(file) })
+                            }
                         }
                     }
+                    HorizontalDivider(thickness = Dp.Hairline)
                 }
-                HorizontalDivider(thickness = Dp.Hairline)
             }
-        }
-        HorizontalDivider(thickness = Dp.Hairline)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp,vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (selected.isEmpty()) {
-                val bytes = entries.sumOf { it.size }
-                Text("${entries.size} 个项目 · ${Formatter.formatFileSize(ctx,bytes)}",
-                    Modifier.weight(1f),fontSize = 13.sp,color = palette.onSurfaceVariant)
-                Button({ pick.launch(arrayOf("*/*")) },enabled = !busy,shape = corner) {
-                    Icon(Glyph.Add,null,Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("添加文件")
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else HorizontalDivider(thickness = Dp.Hairline)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp,vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (selected.isEmpty()) {
+                    val bytes = remember(entries) { entries.sumOf { it.size } }
+                    Text("${entries.size} 个项目 · ${Formatter.formatFileSize(ctx,bytes)}",
+                        Modifier.weight(1f),fontSize = 13.sp,color = palette.onSurfaceVariant)
+                    Button({ pick.launch(arrayOf("*/*")) },enabled = !busy,shape = corner) {
+                        Icon(Glyph.Add,null,Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("添加文件")
+                    }
+                } else {
+                    Text("已选 ${selected.size}",Modifier.weight(1f))
+                    TextButton({ ctx.sendFiles(selected.toList(),false) },enabled = !busy) { Text("分享") }
+                    TextButton({ delete = selected.toList() },enabled = !busy) { Text("删除") }
+                    IconButton({ selected = emptySet() }) { Icon(Glyph.Clear,"取消选择") }
                 }
-            } else {
-                Text("已选 ${selected.size}",Modifier.weight(1f))
-                TextButton({ ctx.sendFiles(selected.toList(),false) },enabled = !busy) { Text("分享") }
-                TextButton({ delete = selected.toList() },enabled = !busy) { Text("删除") }
-                IconButton({ selected = emptySet() }) { Icon(Glyph.Clear,"取消选择") }
             }
         }
     }

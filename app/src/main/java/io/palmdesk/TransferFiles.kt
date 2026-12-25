@@ -2,11 +2,17 @@ package io.palmdesk
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.net.Uri
+import android.os.FileUtils
 import android.provider.OpenableColumns
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.Executor
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -26,22 +32,25 @@ internal data class SharedItem(val file: File,val folder: Boolean,val size: Long
 
 internal fun File.entriesForTransfer(): List<SharedItem> {
     val files = listFiles() ?: throw IOException("无法读取文件夹")
-    return files.mapNotNull {
-        if (Files.isSymbolicLink(it.toPath())) null
-        else if (it.isDirectory) SharedItem(it,true,0)
-        else if (it.isFile) SharedItem(it,false,it.length()) else null
+    return files.mapNotNull { file ->
+        val attrs = try {
+            Files.readAttributes(file.toPath(),BasicFileAttributes::class.java,LinkOption.NOFOLLOW_LINKS)
+        } catch (_: NoSuchFileException) {
+            // The computer can rename or remove an entry during enumeration.
+            return@mapNotNull null
+        }
+        when {
+            attrs.isDirectory -> SharedItem(file,true,0)
+            attrs.isRegularFile -> SharedItem(file,false,attrs.size())
+            else -> null
+        }
     }.sortedWith(compareByDescending<SharedItem> { it.folder }.thenBy { it.file.name.lowercase() })
 }
 
 private suspend fun copyStream(input: java.io.InputStream,output: java.io.OutputStream) {
-    val buffer = ByteArray(64*1024)
     val context = currentCoroutineContext()
-    while (true) {
-        context.ensureActive()
-        val count = input.read(buffer)
-        if (count < 0) return
-        output.write(buffer,0,count)
-    }
+    context.ensureActive()
+    FileUtils.copy(input,output,null,Executor { it.run() }) { context.ensureActive() }
 }
 
 internal suspend fun Context.importFile(uri: Uri,dir: File) {
@@ -53,8 +62,13 @@ internal suspend fun Context.importFile(uri: Uri,dir: File) {
     // Stage outside the share on the same filesystem so only complete files appear.
     val temp = File.createTempFile("transfer-",null,filesDir)
     try {
-        val input = contentResolver.openInputStream(uri) ?: throw IOException("无法读取 $name")
-        input.use { src -> temp.outputStream().use { dst -> copyStream(src,dst) } }
+        val asset = contentResolver.openAssetFileDescriptor(uri,"r") ?: throw IOException("无法读取 $name")
+        asset.use {
+            val input = it.createInputStream()
+            // Keep provider-defined byte ranges intact when FileUtils uses the raw descriptor.
+            val source = if (it.declaredLength == AssetFileDescriptor.UNKNOWN_LENGTH) input else input.buffered()
+            source.use { src -> temp.outputStream().use { dst -> copyStream(src,dst) } }
+        }
         publishImport(temp,original)
     } finally {
         Files.deleteIfExists(temp.toPath())
