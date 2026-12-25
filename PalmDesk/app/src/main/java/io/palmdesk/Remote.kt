@@ -261,7 +261,7 @@ private fun Keycap(label: String,icon: ImageVector?,held: Boolean,mod: Modifier,
                     feedback.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     currentLongClick()
                 }
-                depth.snapTo(1f)
+                scope.launch { depth.snapTo(1f) }
                 try {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -283,11 +283,11 @@ private fun Keycap(label: String,icon: ImageVector?,held: Boolean,mod: Modifier,
                     }
                 } finally {
                     timer.cancel()
-                    depth.animateTo(0f,tween(110))
+                    scope.launch { depth.animateTo(0f,tween(110)) }
                 }
             }
         }
-        .semantics { role = Role.Button; contentDescription = label }
+        .semantics { contentDescription = label }
         .padding(1.5.dp)
         .graphicsLayer { translationY = depth.value * 1.dp.toPx() }
         .clip(corner)
