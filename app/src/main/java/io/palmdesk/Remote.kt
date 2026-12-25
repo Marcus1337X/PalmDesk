@@ -524,7 +524,7 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,pulse: 
                                 e.consume()
                                 val delta = e.position - if (moved) e.previousPosition else start.position
                                 val distance = delta.getDistance()
-                                if (gesture.move(distance/density)) {
+                                if (gesture.move(distance/density,lifting = !e.pressed)) {
                                     if (!moved) {
                                         hide?.cancel()
                                         if (!gesture.locked) hint = PadHint.Move

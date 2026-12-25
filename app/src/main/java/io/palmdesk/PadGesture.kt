@@ -5,6 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private const val MOVE_START_DP = 1.25f
 private const val TAP_SLOP_DP = 2f
 private const val FINE_GAIN = .60f
 private const val RIGHT_TAP_WINDOW = 250L
@@ -39,10 +40,12 @@ internal class PadGesture(private val scope: CoroutineScope, private val send: (
     }
 
     // Apply the tap threshold only once. Keep sub-pixel motion during a stroke.
-    fun move(distanceDp: Float): Boolean {
+    fun move(distanceDp: Float, lifting: Boolean = false): Boolean {
         if (distanceDp <= 0f) return false
         if (moving) return true
-        if (distanceDp <= TAP_SLOP_DP) return false
+        // A thumb can shift slightly as it leaves the glass during a tap.
+        val threshold = if (lifting) TAP_SLOP_DP else MOVE_START_DP
+        if (distanceDp <= threshold) return false
         moving = true
         return true
     }
@@ -81,21 +84,37 @@ internal class PadGesture(private val scope: CoroutineScope, private val send: (
 // Keep small corrections linear. Filter only the gain, never the pointer position.
 internal class PadAcceleration {
     private var speed = 0f
+    private var travel = 0f
+
+    // Integral of a linear ramp from 0 at 3 dp to 1 at 9 dp. Averaging
+    // over the whole sample keeps short strokes consistent across frame rates.
+    private fun acceleratedDistance(dp: Float): Float = when {
+        dp <= 3f -> 0f
+        dp >= 9f -> dp-6f
+        else -> (dp-3f)*(dp-3f)/12f
+    }
 
     fun gain(distanceDp: Float, elapsedMs: Long, reversed: Boolean, lifting: Boolean): Float {
+        if (distanceDp <= 0f || lifting) return FINE_GAIN
+        if (reversed || elapsedMs >= 80) {
+            travel = 0f
+            speed = 0f
+            return FINE_GAIN
+        }
         val dt = elapsedMs.coerceAtLeast(1).toFloat()
         val sample = (distanceDp / dt).coerceAtMost(1.8f)
         speed = when {
-            reversed || dt >= 80f -> 0f
-            lifting -> minOf(speed,sample)
-            speed == 0f -> minOf(sample,distanceDp / 12f)
-            sample < speed -> sample
+            elapsedMs <= 0 -> speed
+            travel == 0f || sample < speed -> sample
             else -> speed + (sample-speed)*dt/(dt+12f)
         }
-        // Ease into acceleration between 150 and 350 dp/s.
-        val excess = (speed-.15f).coerceAtLeast(0f)
-        val ramp = (excess/.20f).coerceAtMost(1f)
-        val boost = (3.5f-FINE_GAIN)*(excess/1.65f)*ramp*(2f-ramp)
-        return FINE_GAIN + boost
+        val before = travel
+        travel += distanceDp
+        val excess = (speed-.22f).coerceAtLeast(0f)
+        if (excess == 0f) return FINE_GAIN
+        val fraction = if (before >= 9f) 1f else
+            (acceleratedDistance(travel)-acceleratedDistance(before))/distanceDp
+        val ramp = (excess/.25f).coerceAtMost(1f)
+        return FINE_GAIN + (3.5f-FINE_GAIN)*(excess/1.58f)*ramp*(2f-ramp)*fraction
     }
 }
