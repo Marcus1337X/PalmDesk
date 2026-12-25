@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val MOVE_START_DP = 1.25f
+private const val RESUME_START_DP = .5f
 private const val TAP_SLOP_DP = 2f
 private const val RIGHT_TAP_WINDOW = 250L
 
@@ -19,7 +20,8 @@ internal class PadGesture(private val scope: CoroutineScope, private val send: (
     private var button: PadAction? = null
     private var pendingRight: Job? = null
     private var secondRight = false
-    private var moving = false
+    var moving = false
+        private set
     var locked = false
         private set
 
@@ -42,12 +44,16 @@ internal class PadGesture(private val scope: CoroutineScope, private val send: (
         send(PadAction.Right)
     }
 
-    // First sample is measured from touch-down, then each delta is incremental.
+    // Only a quick reposition after a completed swipe gets a smaller start radius.
     // Remove the tap radius once, along the movement vector, including diagonals.
-    fun moveFraction(distanceDp: Float, lifting: Boolean = false): Float {
+    fun moveFraction(distanceDp: Float, lifting: Boolean = false, resuming: Boolean = false): Float {
         if (distanceDp <= 0f) return 0f
         if (moving) return 1f
-        val threshold = if (lifting) TAP_SLOP_DP else MOVE_START_DP
+        val threshold = when {
+            lifting -> TAP_SLOP_DP
+            resuming -> RESUME_START_DP
+            else -> MOVE_START_DP
+        }
         if (distanceDp <= threshold) return 0f
         moving = true
         return (distanceDp-threshold)/distanceDp

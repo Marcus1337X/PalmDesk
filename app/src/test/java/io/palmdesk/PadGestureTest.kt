@@ -103,6 +103,35 @@ class PadGestureTest {
         assertEquals(emptyList<PadAction>(),actions)
     }
 
+    @Test fun repositionStartsEarlierButPreservesTapOnLift() = runTest {
+        val pad = gesture()
+        pad.down(80f,200)
+        assertEquals(.5f,pad.moveFraction(1f,resuming = true),.001f)
+        pad.up()
+        pad.down(80f,200)
+        assertEquals(0f,pad.moveFraction(2f,lifting = true,resuming = true),0f)
+        pad.up()
+        assertEquals(listOf(PadAction.Left),actions)
+    }
+
+    @Test fun crossingCenterInEitherDirectionDoesNotRestartOrClick() = runTest {
+        val pad = gesture()
+        for (sign in listOf(-1f,1f)) {
+            var x = 100f-2f*sign
+            pad.down(x,200)
+            for (step in listOf(1.75f,.5f,.25f,-1f)) {
+                val next = x+step*sign
+                val fraction = pad.moveFraction(kotlin.math.abs(next-x))
+                if (step != 1.75f) assertEquals(1f,fraction,0f)
+                assertEquals(true,pad.moving)
+                x = next
+            }
+            pad.up()
+        }
+        advanceUntilIdle()
+        assertEquals(emptyList<PadAction>(),actions)
+    }
+
     @Test fun holdingEitherHalfBeforeMovingNeverStartsDrag() = runTest {
         val pad = gesture()
         for (x in listOf(20f,180f)) {

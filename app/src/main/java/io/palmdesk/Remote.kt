@@ -502,8 +502,14 @@ private fun Touchpad(s: Session,desktop: DesktopView,p: Preferences,width: Int,w
             }
             Box(Modifier.size(side).clipToBounds().background(Color.White.copy(.20f))
                 .pointerInput(s,p) {
+                    var lastLift = Offset.Zero
+                    var resumeUntil = 0L
                     awaitEachGesture {
                         val start = awaitFirstDown()
+                        val deadline = resumeUntil
+                        resumeUntil = 0L
+                        val repositioned = start.uptimeMillis < deadline &&
+                            (start.position-lastLift).getDistance() >= 12f*density
                         start.consume()
                         fling?.cancel()
                         trail.reset(start.position,start.uptimeMillis)
@@ -513,29 +519,33 @@ private fun Touchpad(s: Session,desktop: DesktopView,p: Preferences,width: Int,w
                         val rightHalf = start.position.x >= size.width/2f
                         // Map screen displacement back into desktop pixels for this stroke.
                         val gain = pointerGain(p[Option.Speed],desktop.displayScale)
-                        var moved = false
                         var finished = false
                         try {
                             while (true) {
                                 val e = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: break
                                 if (e.isConsumed) break
                                 e.consume()
-                                val delta = e.position - if (moved) e.previousPosition else start.position
-                                val distanceDp = delta.getDistance()/density
-                                val fraction = gesture.moveFraction(distanceDp,lifting = !e.pressed)
-                                if (fraction > 0f) {
-                                    if (!moved) {
+                                val moving = gesture.moving
+                                val delta = e.position - if (moving) e.previousPosition else start.position
+                                val fraction = if (moving) 1f else gesture.moveFraction(
+                                    delta.getDistance()/density,lifting = !e.pressed,
+                                    resuming = repositioned && e.uptimeMillis < deadline)
+                                if (fraction > 0f && delta != Offset.Zero) {
+                                    if (!moving) {
                                         hide?.cancel()
                                         if (!gesture.locked) hint = PadHint.Move
                                     }
-                                    trail.add(e.position,e.uptimeMillis)
-                                    moved = true
                                     s.move(s.cursor+delta*(gain*fraction))
+                                    trail.add(e.position,e.uptimeMillis)
                                 }
                                 if (!e.pressed) {
+                                    if (gesture.moving) {
+                                        lastLift = e.position
+                                        resumeUntil = e.uptimeMillis+300L
+                                    }
                                     if (!gesture.locked) {
-                                        if (moved) hideSoon() else hint = null
-                                        if (!moved && rightHalf) right.press()
+                                        if (gesture.moving) hideSoon() else hint = null
+                                        if (!gesture.moving && rightHalf) right.press()
                                     }
                                     gesture.up()
                                     finished = true
