@@ -124,7 +124,12 @@ class PadGestureTest {
         assertEquals(emptyList<PadAction>(),actions)
     }
 
-    @Test fun defaultPointerSpeedIsOnePointThree() {
-        assertEquals(1.3f,Option.Speed.initial/10f,0f)
+    @Test fun oneTimesSpeedMovesThirtyPercentFurtherAtEveryZoom() {
+        assertEquals(10,Option.Speed.initial)
+        for (scale in listOf(.75f,1f,1.5f,2f)) {
+            assertEquals(13f,10f*pointerGain(Option.Speed.initial,scale)*scale,.001f)
+            assertEquals(6.5f,10f*pointerGain(5,scale)*scale,.001f)
+            assertEquals(26f,10f*pointerGain(20,scale)*scale,.001f)
+        }
     }
 }

@@ -512,7 +512,7 @@ private fun Touchpad(s: Session,desktop: DesktopView,p: Preferences,width: Int,w
                         hint = if (gesture.locked) PadHint.Drag else null
                         val rightHalf = start.position.x >= size.width/2f
                         // Map screen displacement back into desktop pixels for this stroke.
-                        val gain = p[Option.Speed]/10f/desktop.displayScale
+                        val gain = pointerGain(p[Option.Speed],desktop.displayScale)
                         var moved = false
                         var finished = false
                         try {

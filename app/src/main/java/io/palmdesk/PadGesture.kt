@@ -9,6 +9,10 @@ private const val MOVE_START_DP = 1.25f
 private const val TAP_SLOP_DP = 2f
 private const val RIGHT_TAP_WINDOW = 250L
 
+// At 1×, one screen pixel of finger movement covers 1.3 displayed pixels.
+internal fun pointerGain(speedTenths: Int, displayScale: Float): Float =
+    1.3f * (speedTenths / 10f) / displayScale
+
 internal enum class PadAction { Left, Right, Lock, Release }
 
 internal class PadGesture(private val scope: CoroutineScope, private val send: (PadAction) -> Unit) {
