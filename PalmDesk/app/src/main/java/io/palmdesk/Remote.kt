@@ -31,6 +31,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.compose.foundation.gestures.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.viewinterop.AndroidView
 import android.view.HapticFeedbackConstants
@@ -86,7 +87,7 @@ fun Remote(model: DeskModel,p: Preferences) {
                     it.refresh(zoom,p.on(Option.Hardware),keyboard)
                 })
                 if (!keyboard) {
-                    if (keyPanel) Keys(s,pulse,Modifier.align(Alignment.BottomCenter))
+                    if (keyPanel) Keys(s,p,model::setKey,pulse,Modifier.align(Alignment.BottomCenter))
                     else if (s.foreground) Touchpad(s,desktop,p,dimension(Option.Pad),dimension(Option.WheelWidth).dp,pulse)
                     if (adjust) Surface(Modifier.align(Alignment.TopStart).padding(10.dp).widthIn(max = 380.dp),
                         shape = panelShape,border = BorderStroke(1.dp,palette.outlineVariant),shadowElevation = 4.dp) {
@@ -195,9 +196,8 @@ private val keyFace = Color(0xff393e47)
 private val keyLocked = Color(0xff0067b8)
 
 @Composable
-private fun Keys(s: Session,pulse: () -> Unit,mod: Modifier) {
-    val labels = listOf("Esc","Tab","Ctrl","Alt","全选","复制","粘贴","删除")
-    // The inset belongs to each hit target so the seams never pass taps to the desktop.
+private fun Keys(s: Session,prefs: Preferences,setKey: (Int,DeskKey) -> Unit,pulse: () -> Unit,mod: Modifier) {
+    var editing by remember { mutableIntStateOf(-1) }
     Column(mod.fillMaxWidth().background(keyDeck)
         .pointerInput(Unit) { detectTapGestures(onTap = {}) }
         .padding(horizontal = 4.dp,vertical = 5.dp)) {
@@ -205,59 +205,99 @@ private fun Keys(s: Session,pulse: () -> Unit,mod: Modifier) {
             Row(Modifier.fillMaxWidth()) {
                 repeat(4) { col ->
                     val index = row*4+col
-                    val held = index == 2 && s.ctrl || index == 3 && s.alt
-                    val icon = when (index) {
-                        4 -> Glyph.SelectAll
-                        5 -> Glyph.ContentCopy
-                        6 -> Glyph.Paste
-                        7 -> Glyph.Delete
+                    val key = DeskKey.at(prefs,index)
+                    val held = key in s.heldKeys
+                    val icon = when (key) {
+                        DeskKey.SelectAll -> Glyph.SelectAll
+                        DeskKey.Copy -> Glyph.ContentCopy
+                        DeskKey.Paste -> Glyph.Paste
+                        DeskKey.Delete -> Glyph.Delete
                         else -> null
                     }
-                    Keycap(labels[index],icon,held,Modifier.weight(1f)) {
-                        pulse()
-                        when(index) {
-                            0 -> s.tap(27)
-                            1 -> s.tap(9)
-                            2 -> { s.ctrl = !s.ctrl; s.key(0xA2,s.ctrl) }
-                            3 -> { s.alt = !s.alt; s.key(0xA4,s.alt) }
-                            4 -> s.shortcut(65)
-                            5 -> s.shortcut(67)
-                            6 -> s.shortcut(86)
-                            7 -> s.deleteForward()
-                        }
+                    Keycap(key.label,icon,held,Modifier.weight(1f),
+                        click = { pulse(); s.pressKey(key) },
+                        longClick = { editing = index })
+                }
+            }
+        }
+    }
+    if (editing >= 0) Panel("替换按键", { editing = -1 }) {
+        Text("选择要放到「${DeskKey.at(prefs,editing).label}」位置的按键",color = palette.onSurfaceVariant)
+        DeskKey.entries.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { key ->
+                    OutlinedButton(onClick = {
+                        setKey(editing,key)
+                        editing = -1
+                    },modifier = Modifier.weight(1f).heightIn(min = 48.dp),shape = corner,
+                        contentPadding = PaddingValues(horizontal = 4.dp,vertical = 8.dp)) {
+                        Text(key.label,maxLines = 1,fontSize = 12.sp)
                     }
                 }
+                repeat(4-row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
 @Composable
-private fun Keycap(label: String,icon: ImageVector?,held: Boolean,mod: Modifier,click: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
+private fun Keycap(label: String,icon: ImageVector?,held: Boolean,mod: Modifier,
+                   click: () -> Unit,longClick: () -> Unit) {
     val depth = remember { Animatable(0f) }
-    LaunchedEffect(source) {
-        source.interactions.collectLatest {
-            when (it) {
-                is PressInteraction.Press -> depth.snapTo(1f)
-                is PressInteraction.Release, is PressInteraction.Cancel -> depth.animateTo(0f,tween(110))
+    val scope = rememberCoroutineScope()
+    val feedback = LocalView.current
+    var triggered by remember { mutableStateOf(false) }
+    val currentClick by rememberUpdatedState(click)
+    val currentLongClick by rememberUpdatedState(longClick)
+    Box(mod.height(52.dp)
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+                triggered = false
+                val timer = launch {
+                    delay(3000)
+                    triggered = true
+                    feedback.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    currentLongClick()
+                }
+                depth.snapTo(1f)
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.positionChange().getDistance() > viewConfiguration.touchSlop) {
+                            timer.cancel()
+                            break
+                        }
+                        if (!change.pressed) {
+                            change.consume()
+                            timer.cancel()
+                            if (!triggered) {
+                                feedback.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                currentClick()
+                            }
+                            break
+                        }
+                        change.consume()
+                    }
+                } finally {
+                    timer.cancel()
+                    depth.animateTo(0f,tween(110))
+                }
             }
         }
-    }
-    val face = if (held) keyLocked else keyFace
-    Box(mod.height(52.dp)
-        .clickable(interactionSource = source,indication = null,role = Role.Button,onClick = click)
+        .semantics { role = Role.Button; contentDescription = label }
         .padding(1.5.dp)
         .graphicsLayer { translationY = depth.value * 1.dp.toPx() }
         .clip(corner)
-        .drawBehind { drawRect(lerp(face,Color.White,depth.value*.18f)) },
+        .drawBehind { drawRect(lerp(if (held) keyLocked else keyFace,Color.White,depth.value*.18f)) },
         contentAlignment = Alignment.Center) {
         Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             if (icon != null) Icon(icon,null,Modifier.size(18.dp),Color.White)
             Text(label,color = Color.White,fontSize = 15.sp,fontWeight = FontWeight.Medium,maxLines = 1)
         }
-        if (held) Icon(Glyph.LockFilled,"已锁定",Modifier.align(Alignment.TopEnd)
-            .padding(4.dp).size(12.dp),Color.White)
+        if (held) Icon(Glyph.LockFilled,"已锁定",Modifier.align(Alignment.TopEnd).padding(4.dp).size(12.dp),Color.White)
     }
 }
 

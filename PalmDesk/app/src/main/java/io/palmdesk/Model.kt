@@ -82,6 +82,9 @@ class DeskModel(app: Application) : AndroidViewModel(app) {
     val errors = MutableSharedFlow<String>()
 
     fun set(o: Option, value: Int) = viewModelScope.launch { store.edit { it[o.key] = value } }
+    internal fun setKey(index: Int,key: DeskKey) = viewModelScope.launch {
+        store.edit { it[DeskKey.slots[index]] = key.name }
+    }
     fun reset() = viewModelScope.launch { store.edit { it.clear() } }
     fun delete(d: Device) = viewModelScope.launch {
         db.devices().delete(d)

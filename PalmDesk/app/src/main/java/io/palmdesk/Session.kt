@@ -47,8 +47,8 @@ class Session(private val app: Application) {
         }
     }
 
-    var ctrl by mutableStateOf(false)
-    var alt by mutableStateOf(false)
+    internal var heldKeys by mutableStateOf(emptySet<DeskKey>())
+        private set
     @Volatile var handle = 0L
     @Volatile var authFailed = false
     private var username = ""
@@ -288,8 +288,7 @@ class Session(private val app: Application) {
         frame = null
         shape = null
         hidden = false
-        ctrl = false
-        alt = false
+        heldKeys = emptySet()
         drag = false
     }
     private fun finish() {
@@ -370,13 +369,29 @@ class Session(private val app: Application) {
         if (phase == Phase.Online) Rdp.freerdp_send_key_event(handle,vk,down)
     }
     fun tap(vk: Int) { key(vk,true); key(vk,false) }
-    // WinPR maps VK_DELETE only with KBDEXT set (E0 53).
-    fun deleteForward() = tap(0x0100 or 0x2E)
-    fun shortcut(vk: Int) {
-        if (vk == 86) sendClipboard()
-        if (!ctrl) key(0xA2,true)
+    internal fun pressKey(button: DeskKey) {
+        when (button) {
+            DeskKey.Ctrl, DeskKey.Alt, DeskKey.Shift, DeskKey.Win -> {
+                val down = button !in heldKeys
+                key(button.vk,down)
+                heldKeys = if (down) heldKeys + button else heldKeys - button
+            }
+            DeskKey.SelectAll, DeskKey.Copy, DeskKey.Paste, DeskKey.Cut,
+            DeskKey.Undo, DeskKey.Redo, DeskKey.Save, DeskKey.Find -> {
+                if (button == DeskKey.Paste) sendClipboard()
+                modifiedTap(button.vk,ctrl = true)
+            }
+            else -> tap(button.vk)
+        }
+    }
+    internal fun modifiedTap(vk: Int,ctrl: Boolean = false,shift: Boolean = false) {
+        val pressCtrl = ctrl && DeskKey.Ctrl !in heldKeys
+        val pressShift = shift && DeskKey.Shift !in heldKeys
+        if (pressCtrl) key(DeskKey.Ctrl.vk,true)
+        if (pressShift) key(DeskKey.Shift.vk,true)
         tap(vk)
-        if (!ctrl) key(0xA2,false)
+        if (pressShift) key(DeskKey.Shift.vk,false)
+        if (pressCtrl) key(DeskKey.Ctrl.vk,false)
     }
     fun type(text: CharSequence) {
         if (phase != Phase.Online) return
@@ -385,7 +400,7 @@ class Session(private val app: Application) {
         for (c in text) when {
             c == '\n' || c == '\r' -> tap(13)
             c == '\t' -> tap(9)
-            (ctrl || alt) && c.isLetterOrDigit() && c.code < 128 -> tap(c.uppercaseChar().code)
+            (DeskKey.Ctrl in heldKeys || DeskKey.Alt in heldKeys) && c.isLetterOrDigit() && c.code < 128 -> tap(c.uppercaseChar().code)
             !unicode -> {
                 inputWarning = true
                 return
@@ -399,9 +414,7 @@ class Session(private val app: Application) {
     fun release() {
         pointerPacer.flush()
         setDragging(false)
-        if (ctrl) key(0xA2,false)
-        if (alt) key(0xA4,false)
-        ctrl = false
-        alt = false
+        for (held in heldKeys) key(held.vk,false)
+        heldKeys = emptySet()
     }
 }

@@ -142,6 +142,17 @@ class DesktopView(context: Context, private val session: Session) : FrameLayout(
             ime.showSoftInput(this,InputMethodManager.SHOW_IMPLICIT)
         } else ime.hideSoftInputFromWindow(windowToken,0)
     }
+    private fun forwardArrow(event: KeyEvent): Boolean {
+        val arrow = DeskKey.arrow(event.keyCode) ?: return false
+        // Each repeat is a complete tap. Some IMEs omit the matching key-up.
+        if (event.action == KeyEvent.ACTION_DOWN)
+            session.modifiedTap(arrow.vk,event.isCtrlPressed,event.isShiftPressed)
+        return true
+    }
+    override fun onKeyDown(keyCode: Int,event: KeyEvent) =
+        forwardArrow(event) || super.onKeyDown(keyCode,event)
+    override fun onKeyUp(keyCode: Int,event: KeyEvent) =
+        forwardArrow(event) || super.onKeyUp(keyCode,event)
     override fun onCheckIsTextEditor() = true
     override fun onCreateInputConnection(out: EditorInfo): InputConnection {
         out.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -165,17 +176,18 @@ class DesktopView(context: Context, private val session: Session) : FrameLayout(
             override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
                 if (!editable.isNullOrEmpty()) return super.deleteSurroundingText(beforeLength,afterLength)
                 repeat(beforeLength) { session.tap(8) }
-                repeat(afterLength) { session.deleteForward() }
+                repeat(afterLength) { session.tap(DeskKey.Delete.vk) }
                 return true
             }
             override fun deleteSurroundingTextInCodePoints(beforeLength: Int,afterLength: Int) =
                 deleteSurroundingText(beforeLength,afterLength)
             override fun performEditorAction(actionCode: Int): Boolean { session.tap(13); return true }
             override fun sendKeyEvent(event: KeyEvent): Boolean {
+                if (forwardArrow(event)) return true
                 if (event.action == KeyEvent.ACTION_DOWN) when (event.keyCode) {
                     KeyEvent.KEYCODE_DEL -> session.tap(8)
                     KeyEvent.KEYCODE_ENTER -> session.tap(13)
-                    KeyEvent.KEYCODE_FORWARD_DEL -> session.deleteForward()
+                    KeyEvent.KEYCODE_FORWARD_DEL -> session.tap(DeskKey.Delete.vk)
                     else -> if (event.unicodeChar > 0) session.type(String(Character.toChars(event.unicodeChar)))
                 }
                 return true
