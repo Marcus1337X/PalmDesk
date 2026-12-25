@@ -10,9 +10,9 @@ private const val RESUME_START_DP = .5f
 private const val TAP_SLOP_DP = 2f
 private const val RIGHT_TAP_WINDOW = 250L
 
-// At 1×, one screen pixel of finger movement covers 1.3 displayed pixels.
+// At 1×, one screen pixel of finger movement covers 1.1 displayed pixels.
 internal fun pointerGain(speedTenths: Int, displayScale: Float): Float =
-    1.3f * (speedTenths / 10f) / displayScale
+    1.1f * (speedTenths / 10f) / displayScale
 
 internal enum class PadAction { Left, Right, Lock, Release }
 
