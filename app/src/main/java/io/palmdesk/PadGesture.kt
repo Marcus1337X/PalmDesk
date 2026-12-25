@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val TAP_SLOP_DP = 2f
+private const val FINE_GAIN = .60f
 private const val RIGHT_TAP_WINDOW = 250L
 
 internal enum class PadAction { Left, Right, Lock, Release }
@@ -74,5 +75,27 @@ internal class PadGesture(private val scope: CoroutineScope, private val send: (
         button = null
         clearPendingRight()
         if (locked) release()
+    }
+}
+
+// Keep small corrections linear. Filter only the gain, never the pointer position.
+internal class PadAcceleration {
+    private var speed = 0f
+
+    fun gain(distanceDp: Float, elapsedMs: Long, reversed: Boolean, lifting: Boolean): Float {
+        val dt = elapsedMs.coerceAtLeast(1).toFloat()
+        val sample = (distanceDp / dt).coerceAtMost(1.8f)
+        speed = when {
+            reversed || dt >= 80f -> 0f
+            lifting -> minOf(speed,sample)
+            speed == 0f -> minOf(sample,distanceDp / 12f)
+            sample < speed -> sample
+            else -> speed + (sample-speed)*dt/(dt+12f)
+        }
+        // Ease into acceleration between 150 and 350 dp/s.
+        val excess = (speed-.15f).coerceAtLeast(0f)
+        val ramp = (excess/.20f).coerceAtMost(1f)
+        val boost = (3.5f-FINE_GAIN)*(excess/1.65f)*ramp*(2f-ramp)
+        return FINE_GAIN + boost
     }
 }

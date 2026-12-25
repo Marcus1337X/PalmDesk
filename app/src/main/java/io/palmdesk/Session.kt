@@ -32,8 +32,6 @@ class Session(private val app: Application) {
     @Volatile var desktop: DesktopView? = null
     @Volatile var frame: Bitmap? = null
         private set
-    @Volatile internal var lastPaintMs = 0L
-        private set
     @Volatile var cursor = Offset.Zero
         private set
     @Volatile var shape: Pointer? = null
@@ -42,7 +40,6 @@ class Session(private val app: Application) {
         private set
     private var drag = false
     private val pointerPacer = PointerPacer(scope,SystemClock::uptimeMillis) { mouse(0x800) }
-    internal val limitedNetwork get() = pointerPacer.limited
 
     internal fun networkQuality(i: Long, baseMs: Int, averageMs: Int, kbps: Int) {
         main.post {
@@ -204,10 +201,7 @@ class Session(private val app: Application) {
     }
     fun paint(i: Long, x: Int, y: Int, w: Int, h: Int) {
         val b = frame ?: return
-        if (Rdp.freerdp_update_graphics(i,b,x,y,w,h)) {
-            lastPaintMs = SystemClock.uptimeMillis()
-            desktop?.requestRedraw()
-        }
+        if (Rdp.freerdp_update_graphics(i,b,x,y,w,h)) desktop?.requestRedraw()
     }
     fun pointer(pixels: IntArray?, w: Int, h: Int, x: Int, y: Int) {
         if (pixels == null || w <= 0 || h <= 0) return
@@ -292,7 +286,6 @@ class Session(private val app: Application) {
         }
         inputWarning = false
         frame = null
-        lastPaintMs = 0L
         shape = null
         hidden = false
         ctrl = false

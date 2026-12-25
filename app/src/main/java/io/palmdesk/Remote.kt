@@ -481,15 +481,11 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,pulse: 
                                     hint = PadHint.Middle
                                     hideSoon()
                                 }
-                                if (moved && dt < 80 && !s.limitedNetwork) fling = scope.launch {
-                                    val lifted = e.uptimeMillis
-                                    var previous = lifted
+                                if (moved && dt < 80) fling = scope.launch {
+                                    var previous = e.uptimeMillis
                                     while (abs(velocity) > .06f*density) {
                                         val now = withFrameMillis { it }
                                         if (now <= previous) continue
-                                        // Do not replay missed fling frames or scroll ahead of a stalled desktop.
-                                        if (s.limitedNetwork || now-previous >= 80 ||
-                                            now-maxOf(lifted,s.lastPaintMs) >= 120) break
                                         val decay = .88f.pow((now-previous)/16f)
                                         // Integrate the same decay curve at any refresh rate.
                                         scroll(velocity*16f*(1f-decay)/(1f-.88f))
@@ -516,8 +512,8 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,pulse: 
                         hint = if (gesture.locked) PadHint.Drag else null
                         val rightHalf = start.position.x >= size.width/2f
                         val gain = p[Option.Speed]/10f
-                        val accelerate = p.on(Option.Acceleration)
-                        var speed = 0f
+                        val acceleration = if (p.on(Option.Acceleration)) PadAcceleration() else null
+                        var lastMotion = start.uptimeMillis
                         var direction = Offset.Zero
                         var moved = false
                         var finished = false
@@ -534,22 +530,16 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,pulse: 
                                         if (!gesture.locked) hint = PadHint.Move
                                     }
                                     trail.add(e.position,e.uptimeMillis)
-                                    val previousTime = if (moved) e.previousUptimeMillis else start.uptimeMillis
-                                    val dt = (e.uptimeMillis-previousTime).coerceAtLeast(1).toFloat()
-                                    // Drop momentum on a correction. Smooth acceleration but brake immediately.
-                                    if (accelerate) {
-                                        val sample = (distance / density / dt).coerceAtMost(1.8f)
+                                    var scale = gain
+                                    if (acceleration != null) {
                                         val reversed = direction.x*delta.x + direction.y*delta.y < 0f
-                                        speed = when {
-                                            reversed -> 0f
-                                            !moved || dt >= 80f || sample < speed -> sample
-                                            else -> speed + (sample-speed)*dt/(dt+16f)
-                                        }
+                                        scale *= acceleration.gain(distance/density,e.uptimeMillis-lastMotion,
+                                            reversed,lifting = !e.pressed)
+                                        lastMotion = e.uptimeMillis
                                         direction = delta
                                     }
                                     moved = true
-                                    val accel = if (accelerate) .26f+speed*1.8f else 1f
-                                    s.move(s.cursor+delta*(gain*accel))
+                                    s.move(s.cursor+delta*scale)
                                 }
                                 if (!e.pressed) {
                                     if (!gesture.locked) {

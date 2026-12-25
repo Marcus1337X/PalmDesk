@@ -111,4 +111,29 @@ class PadGestureTest {
         advanceUntilIdle()
         assertEquals(emptyList<PadAction>(),actions)
     }
+
+    @Test fun fineMotionHasConstantGainEvenAfterFastMotion() {
+        val curve = PadAcceleration()
+        assertEquals(3.5f,curve.gain(36f,20,false,false),.001f)
+        for (distance in listOf(.1f,.8f,1.5f)) {
+            assertEquals(.60f,curve.gain(distance,10,false,false),.001f)
+        }
+    }
+
+    @Test fun shortSlowStrokeMovesAsSoonAsItClearsTapSlop() = runTest {
+        val pad = gesture()
+        pad.down(30f,200)
+        assertEquals(false,pad.move(1.9f))
+        assertEquals(true,pad.move(2.1f))
+        assertEquals(.60f,PadAcceleration().gain(2.1f,50,false,false),.001f)
+        pad.up()
+        assertEquals(emptyList<PadAction>(),actions)
+    }
+
+    @Test fun liftingCannotAccelerateAndCorrectionsStartSlow() {
+        val curve = PadAcceleration()
+        val before = curve.gain(6f,16,false,false)
+        assertEquals(before,curve.gain(3f,1,false,true),.001f)
+        assertEquals(.60f,curve.gain(5f,4,true,false),.001f)
+    }
 }
