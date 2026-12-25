@@ -42,7 +42,6 @@ fun Remote(model: DeskModel,p: Preferences) {
     val s = model.session
     val d = s.device ?: return
     var bounds by remember { mutableStateOf(IntSize.Zero) }
-    var files by remember { mutableStateOf(false) }
     var quit by remember { mutableStateOf(false) }
     var adjust by remember { mutableStateOf(false) }
     var keys by remember { mutableStateOf(false) }
@@ -88,7 +87,7 @@ fun Remote(model: DeskModel,p: Preferences) {
                 })
                 if (!keyboard) {
                     if (keyPanel) Keys(s,pulse,Modifier.align(Alignment.BottomCenter))
-                    else if (s.foreground && !files) Touchpad(s,p,dimension(Option.Pad),dimension(Option.WheelWidth).dp,pulse)
+                    else if (s.foreground) Touchpad(s,p,dimension(Option.Pad),dimension(Option.WheelWidth).dp,pulse)
                     if (adjust) Surface(Modifier.align(Alignment.TopStart).padding(10.dp).widthIn(max = 380.dp),
                         shape = panelShape,border = BorderStroke(1.dp,palette.outlineVariant),shadowElevation = 4.dp) {
                         Row(Modifier.padding(start = 12.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -142,12 +141,6 @@ fun Remote(model: DeskModel,p: Preferences) {
         Row(Modifier.fillMaxWidth().height(44.dp).background(barColor)) {
             if (online) CompositionLocalProvider(LocalContentColor provides
                 if (keyPanel) Color.White else palette.onSurface) {
-                Tool(Glyph.Folder,"文件传输") {
-                    s.release()
-                    adjust = false
-                    desktop.keyboard(false)
-                    files = true
-                }
                 Tool(Glyph.ZoomIn,"缩放","$zoom%",hold = { zoom = 100 }) {
                     val levels = listOf(100,115,130,150,175,200)
                     zoom = levels[(levels.indexOf(zoom)+1)%levels.size]
@@ -161,7 +154,6 @@ fun Remote(model: DeskModel,p: Preferences) {
             }
         }
     }
-    if (files) TransferPanel(model,p,if (online) s.fileSharing else null) { files = false }
     if (quit && online) Confirm("断开与“${d.title}”的连接？","断开",{ quit = false }) { s.close() }
     if (s.phase == Phase.Login) Panel("登录 ${d.title}",s::close) {
         var user by remember { mutableStateOf(d.user) }

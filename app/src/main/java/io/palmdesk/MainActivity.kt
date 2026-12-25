@@ -113,11 +113,8 @@ private fun Home(model: DeskModel, p: Preferences) {
     Column(Modifier.fillMaxSize().safeDrawingPadding().then(dismissOnBlankTap),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.weight(1f).widthIn(max = 580.dp).fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(end = 10.dp),verticalAlignment = Alignment.CenterVertically) {
-                Text(if (settings) "设置" else "设备",fontSize = 30.sp,fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f).padding(20.dp,18.dp,20.dp,16.dp))
-                if (!settings) IconButton({ sheet = "文件传输" }) { Icon(Glyph.Folder,"文件传输") }
-            }
+            Text(if (settings) "设置" else "设备", fontSize = 30.sp,fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(20.dp,18.dp,20.dp,16.dp))
             when {
                 settings -> Settings(model,p)
                 devices.isEmpty() -> Column(Modifier.fillMaxSize(),Arrangement.Center,Alignment.CenterHorizontally) {
@@ -178,7 +175,6 @@ private fun Home(model: DeskModel, p: Preferences) {
     }
     when (sheet) {
         "" -> Unit
-        "文件传输" -> TransferPanel(model,p,null,close)
         "删除" -> Confirm("删除“${selected.title}”及其凭据？","删除",close) {
             model.delete(selected); close()
         }

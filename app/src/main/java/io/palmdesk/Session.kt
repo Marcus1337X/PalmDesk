@@ -74,8 +74,6 @@ class Session(private val app: Application) {
         }
     }
     private var sharing = false
-    var fileSharing = false
-        private set
     private val clipboard by lazy { app.getSystemService(ClipboardManager::class.java) }
     private val deadline = Runnable {
         if (phase == Phase.Connecting && trust == null) {
@@ -112,7 +110,6 @@ class Session(private val app: Application) {
         val h = if (custom) p[Option.Height] else size.height.coerceIn(200,8192)
         val host = if (':' in d.host) "[${d.host}]" else d.host
         sharing = p.on(Option.Clipboard)
-        fileSharing = p.on(Option.FileTransfer)
         // These desktop effects are negotiated once, before server measurements arrive.
         val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         val constrained = caps != null && (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_CONGESTED) ||
@@ -151,18 +148,12 @@ class Session(private val app: Application) {
                 add("/microphone")
         }.toTypedArray()
         scope.launch {
-            val instance = try {
-                withContext(Dispatchers.IO) {
-                    val options = if (fileSharing) args + "/drive:PalmDesk,${app.transferFolder().absolutePath}" else args
-                    val i = Rdp.freerdp_new(app)
-                    if (i != 0L && !Rdp.freerdp_parse_arguments(i,options)) {
-                        Rdp.freerdp_free(i)
-                        0L
-                    } else i
-                }
-            } catch (e: java.io.IOException) {
-                if (phase == Phase.Closing) finish() else fail("无法打开共享目录：${e.message}")
-                return@launch
+            val instance = withContext(Dispatchers.IO) {
+                val i = Rdp.freerdp_new(app)
+                if (i != 0L && !Rdp.freerdp_parse_arguments(i,args)) {
+                    Rdp.freerdp_free(i)
+                    0L
+                } else i
             }
             if (phase == Phase.Closing) {
                 if (instance != 0L) withContext(Dispatchers.IO) { Rdp.freerdp_free(instance) }

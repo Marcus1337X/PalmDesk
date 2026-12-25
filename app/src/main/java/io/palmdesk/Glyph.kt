@@ -6,10 +6,6 @@ import androidx.compose.ui.res.vectorResource
 
 // Microsoft Fluent UI System Icons, 24 px. See assets/licenses/Fluent-LICENSE.txt.
 object Glyph {
-    val Folder @Composable get() = ImageVector.vectorResource(R.drawable.ic_folder)
-    val Document @Composable get() = ImageVector.vectorResource(R.drawable.ic_document)
-    val More @Composable get() = ImageVector.vectorResource(R.drawable.ic_more_horizontal)
-    val Back @Composable get() = ImageVector.vectorResource(R.drawable.ic_arrow_left)
     val Settings @Composable get() = ImageVector.vectorResource(R.drawable.ic_settings)
     val DesktopWindows @Composable get() = ImageVector.vectorResource(R.drawable.ic_desktop)
     val Add @Composable get() = ImageVector.vectorResource(R.drawable.ic_add)
