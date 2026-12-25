@@ -50,7 +50,7 @@ internal suspend fun Context.importFile(uri: Uri,dir: File) {
         if (it.moveToFirst()) it.getString(0) else null
     } ?: throw IOException("无法读取文件名")
     val original = checkedChild(dir,name)
-    // Publish the complete file atomically. Never overwrite a simultaneous remote upload.
+    // Stage outside the share on the same filesystem so only complete files appear.
     val temp = File.createTempFile("transfer-",null,filesDir)
     try {
         val input = contentResolver.openInputStream(uri) ?: throw IOException("无法读取 $name")
@@ -68,7 +68,8 @@ internal suspend fun publishImport(temp: File,original: File) {
     while (true) {
         currentCoroutineContext().ensureActive()
         try {
-            Files.createLink(target.toPath(),temp.toPath())
+            // Android can deny hard links even between files owned by this app.
+            Files.move(temp.toPath(),target.toPath())
             break
         } catch (e: java.nio.file.FileAlreadyExistsException) {
             target = File(original.parentFile,"${original.nameWithoutExtension} (${index++})$ext")

@@ -66,6 +66,16 @@ internal fun TransferPanel(model: DeskModel,p: Preferences,redirected: Boolean?,
                 withContext(Dispatchers.IO) { action() }
                 selected = emptySet()
                 notice(done)
+            } catch (e: java.nio.file.AccessDeniedException) {
+                notice("无法访问文件，请检查文件权限")
+            } catch (e: java.nio.file.NoSuchFileException) {
+                notice("文件或目录已移动，请刷新后重试")
+            } catch (e: java.nio.file.FileAlreadyExistsException) {
+                notice("已存在同名文件，请换个名称")
+            } catch (e: java.nio.file.DirectoryNotEmptyException) {
+                notice("文件夹不为空，请先移出其中的文件")
+            } catch (e: java.nio.file.FileSystemException) {
+                notice("操作失败：${e.reason ?: "请检查文件名和可用空间"}")
             } catch (e: IOException) {
                 notice("操作失败：${e.message}")
             } catch (e: SecurityException) {

@@ -23,7 +23,7 @@ class TransferFilesTest {
         val dir = temp.newFolder()
         val first = File(dir,"a.zip").apply { writeText("旧内容") }
         publishImport(source,first)
-        source.delete()
+        assertFalse(source.exists())
         assertEquals("旧内容",first.readText())
         assertEquals("新内容",File(dir,"a (1).zip").readText())
     }
