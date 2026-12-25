@@ -122,8 +122,6 @@ fun Settings(m: DeskModel,p: Preferences) {
                 divider()
             }
             range(Speed,"指针速度",5f..20f)
-            divider()
-            toggle(Acceleration,"指针加速")
         }
         Group(Glyph.VolumeUp,"设备与音频重定向") {
             toggle(Option.Clipboard,"共享剪贴板")

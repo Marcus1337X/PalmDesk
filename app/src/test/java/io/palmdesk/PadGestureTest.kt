@@ -124,40 +124,7 @@ class PadGestureTest {
         assertEquals(emptyList<PadAction>(),actions)
     }
 
-    @Test fun fineMotionHasConstantGainEvenAfterFastMotion() {
-        val curve = PadAcceleration()
-        curve.gain(18f,10,false,false)
-        assertEquals(3.5f,curve.gain(36f,20,false,false),.001f)
-        for (distance in listOf(.1f,.8f,1.5f,2.2f)) {
-            assertEquals(.60f,curve.gain(distance,10,false,false),.001f)
-        }
-    }
-
-    @Test fun defaultMotionIsLinear() {
-        assertEquals(0,Option.Acceleration.initial)
-        assertEquals(10,Option.Speed.initial)
-    }
-
-    @Test fun liftingCannotAccelerateAndCorrectionsStartSlow() {
-        val curve = PadAcceleration()
-        curve.gain(18f,10,false,false)
-        assertEquals(.60f,curve.gain(5f,4,true,false),.001f)
-        assertEquals(.60f,curve.gain(2f,4,false,false),.001f)
-        curve.gain(18f,10,false,false)
-        assertEquals(.60f,curve.gain(3f,1,false,true),.001f)
-    }
-
-    @Test fun tinyFastCorrectionsStayLinearAndShortSwipesAreSampleRateIndependent() {
-        assertEquals(.60f,PadAcceleration().gain(3f,2,false,false),.001f)
-        fun swipe(interval: Int): Float {
-            val curve = PadAcceleration()
-            var pixels = 0f
-            repeat(48/interval) {
-                pixels += interval*curve.gain(interval.toFloat(),interval.toLong(),false,false)
-            }
-            return pixels
-        }
-        assertEquals(swipe(4),swipe(16),.001f)
-        assertEquals(swipe(8),swipe(12),.001f)
+    @Test fun defaultPointerSpeedIsOnePointThree() {
+        assertEquals(1.3f,Option.Speed.initial/10f,0f)
     }
 }

@@ -513,9 +513,6 @@ private fun Touchpad(s: Session,desktop: DesktopView,p: Preferences,width: Int,w
                         val rightHalf = start.position.x >= size.width/2f
                         // Map screen displacement back into desktop pixels for this stroke.
                         val gain = p[Option.Speed]/10f/desktop.displayScale
-                        val acceleration = if (p.on(Option.Acceleration)) PadAcceleration() else null
-                        var lastMotion = start.uptimeMillis
-                        var direction = Offset.Zero
                         var moved = false
                         var finished = false
                         try {
@@ -532,16 +529,8 @@ private fun Touchpad(s: Session,desktop: DesktopView,p: Preferences,width: Int,w
                                         if (!gesture.locked) hint = PadHint.Move
                                     }
                                     trail.add(e.position,e.uptimeMillis)
-                                    var scale = gain*fraction
-                                    if (acceleration != null) {
-                                        val reversed = direction.x*delta.x + direction.y*delta.y < 0f
-                                        scale *= acceleration.gain(distanceDp*fraction,e.uptimeMillis-lastMotion,
-                                            reversed,lifting = !e.pressed)
-                                        lastMotion = e.uptimeMillis
-                                        direction = delta
-                                    }
                                     moved = true
-                                    s.move(s.cursor+delta*scale)
+                                    s.move(s.cursor+delta*(gain*fraction))
                                 }
                                 if (!e.pressed) {
                                     if (!gesture.locked) {
