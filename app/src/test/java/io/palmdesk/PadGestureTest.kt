@@ -13,7 +13,7 @@ class PadGestureTest {
     @Test fun leftIsImmediateAndRightWaitsForSecondTap() = runTest {
         val pad = gesture()
         pad.down(99f,200)
-        assertEquals(false,pad.move(2f,lifting = true))
+        assertEquals(0f,pad.moveFraction(2f,lifting = true),0f)
         pad.up()
         assertEquals(listOf(PadAction.Left),actions)
         pad.down(100f,200)
@@ -52,13 +52,13 @@ class PadGestureTest {
             assertEquals(listOf(PadAction.Lock),actions)
             for (x in listOf(30f,170f)) {
                 pad.down(x,200)
-                assertEquals(true,pad.move(12f))
+                assertEquals(10.75f,12f*pad.moveFraction(12f),.001f)
                 pad.up()
                 advanceTimeBy(2100)
                 assertEquals(true,pad.locked)
             }
             pad.down(releaseX,200)
-            pad.move(1f)
+            pad.moveFraction(1f)
             pad.up()
             advanceUntilIdle()
             assertEquals(false,pad.locked)
@@ -83,11 +83,23 @@ class PadGestureTest {
     @Test fun motionStartsEarlyAndKeepsFineAdjustments() = runTest {
         val pad = gesture()
         pad.down(105f,200)
-        assertEquals(false,pad.move(1.25f))
-        assertEquals(true,pad.move(1.3f))
-        assertEquals(true,pad.move(.25f))
+        assertEquals(0f,pad.moveFraction(1.25f),0f)
+        assertEquals(.05f,1.3f*pad.moveFraction(1.3f),.001f)
+        assertEquals(1f,pad.moveFraction(.25f),0f)
         pad.up()
         advanceUntilIdle()
+        assertEquals(emptyList<PadAction>(),actions)
+    }
+
+    @Test fun firstSampleDoesNotChangeTravelOrCarryOverBetweenStrokes() = runTest {
+        val pad = gesture()
+        for (first in listOf(1.5f,4f,10f)) {
+            pad.down(40f,200)
+            val rest = 10f-first
+            val travel = first*pad.moveFraction(first) + rest*pad.moveFraction(rest)
+            assertEquals(8.75f,travel,.001f)
+            pad.up()
+        }
         assertEquals(emptyList<PadAction>(),actions)
     }
 
@@ -96,7 +108,7 @@ class PadGestureTest {
         for (x in listOf(20f,180f)) {
             pad.down(x,200)
             advanceTimeBy(2500)
-            assertEquals(true,pad.move(3f))
+            assertEquals(1.75f,3f*pad.moveFraction(3f),.001f)
             pad.up()
         }
         advanceUntilIdle()

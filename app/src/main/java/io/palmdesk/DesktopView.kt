@@ -17,7 +17,8 @@ class DesktopView(context: Context, private val session: Session) : FrameLayout(
         lineTo(10f,15f); lineTo(19f,15f); close()
     }
     private val transform = Matrix()
-    private var displayScale = 1f
+    internal var displayScale = 1f
+        private set
     private val pointerXY = FloatArray(2)
     private val imageLayer = object : View(context) {
         override fun onDraw(canvas: Canvas) = drawDesktop(canvas)

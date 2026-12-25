@@ -87,7 +87,7 @@ fun Remote(model: DeskModel,p: Preferences) {
                 })
                 if (!keyboard) {
                     if (keyPanel) Keys(s,pulse,Modifier.align(Alignment.BottomCenter))
-                    else if (s.foreground) Touchpad(s,p,dimension(Option.Pad),dimension(Option.WheelWidth).dp,pulse)
+                    else if (s.foreground) Touchpad(s,desktop,p,dimension(Option.Pad),dimension(Option.WheelWidth).dp,pulse)
                     if (adjust) Surface(Modifier.align(Alignment.TopStart).padding(10.dp).widthIn(max = 380.dp),
                         shape = panelShape,border = BorderStroke(1.dp,palette.outlineVariant),shadowElevation = 4.dp) {
                         Row(Modifier.padding(start = 12.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -385,7 +385,7 @@ private fun WheelFace(key: PadKey,flash: () -> Float) {
 }
 
 @Composable
-private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,pulse: () -> Unit) {
+private fun Touchpad(s: Session,desktop: DesktopView,p: Preferences,width: Int,wheelWidth: Dp,pulse: () -> Unit) {
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
     val trail = remember { MiniTrail() }
@@ -511,7 +511,8 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,pulse: 
                         hide?.cancel()
                         hint = if (gesture.locked) PadHint.Drag else null
                         val rightHalf = start.position.x >= size.width/2f
-                        val gain = p[Option.Speed]/10f
+                        // Map screen displacement back into desktop pixels for this stroke.
+                        val gain = p[Option.Speed]/10f/desktop.displayScale
                         val acceleration = if (p.on(Option.Acceleration)) PadAcceleration() else null
                         var lastMotion = start.uptimeMillis
                         var direction = Offset.Zero
@@ -523,17 +524,18 @@ private fun Touchpad(s: Session,p: Preferences,width: Int,wheelWidth: Dp,pulse: 
                                 if (e.isConsumed) break
                                 e.consume()
                                 val delta = e.position - if (moved) e.previousPosition else start.position
-                                val distance = delta.getDistance()
-                                if (gesture.move(distance/density,lifting = !e.pressed)) {
+                                val distanceDp = delta.getDistance()/density
+                                val fraction = gesture.moveFraction(distanceDp,lifting = !e.pressed)
+                                if (fraction > 0f) {
                                     if (!moved) {
                                         hide?.cancel()
                                         if (!gesture.locked) hint = PadHint.Move
                                     }
                                     trail.add(e.position,e.uptimeMillis)
-                                    var scale = gain
+                                    var scale = gain*fraction
                                     if (acceleration != null) {
                                         val reversed = direction.x*delta.x + direction.y*delta.y < 0f
-                                        scale *= acceleration.gain(distance/density,e.uptimeMillis-lastMotion,
+                                        scale *= acceleration.gain(distanceDp*fraction,e.uptimeMillis-lastMotion,
                                             reversed,lifting = !e.pressed)
                                         lastMotion = e.uptimeMillis
                                         direction = delta

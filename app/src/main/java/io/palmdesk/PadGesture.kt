@@ -39,15 +39,15 @@ internal class PadGesture(private val scope: CoroutineScope, private val send: (
         send(PadAction.Right)
     }
 
-    // Apply the tap threshold only once. Keep sub-pixel motion during a stroke.
-    fun move(distanceDp: Float, lifting: Boolean = false): Boolean {
-        if (distanceDp <= 0f) return false
-        if (moving) return true
-        // A thumb can shift slightly as it leaves the glass during a tap.
+    // First sample is measured from touch-down, then each delta is incremental.
+    // Remove the tap radius once, along the movement vector, including diagonals.
+    fun moveFraction(distanceDp: Float, lifting: Boolean = false): Float {
+        if (distanceDp <= 0f) return 0f
+        if (moving) return 1f
         val threshold = if (lifting) TAP_SLOP_DP else MOVE_START_DP
-        if (distanceDp <= threshold) return false
+        if (distanceDp <= threshold) return 0f
         moving = true
-        return true
+        return (distanceDp-threshold)/distanceDp
     }
 
     fun up() {
